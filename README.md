@@ -9,7 +9,7 @@ A free, open-source Windows desktop app for running AI on your own PC — with f
 [![Release](https://img.shields.io/github/v/release/ShahzadaYT/tandemind?style=flat-square)](https://github.com/ShahzadaYT/tandemind/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?style=flat-square)](#what-you-need)
 [![License](https://img.shields.io/github/license/ShahzadaYT/tandemind?style=flat-square)](LICENSE)
-[![YouTube](https://img.shields.io/badge/YouTube-Watch%20Walkthrough-FF0000?style=flat-square&logo=youtube)][(https://youtube.com/@YOUR_CHANNEL_OR_VIDEO_URL)](https://www.youtube.com/watch?v=-vkR1ArdUWg&feature=youtu.be)
+* **Video Walkthrough:** [Watch on YouTube](https://www.youtube.com/watch?v=-vkR1ArdUWg)
 
 [Download Latest Release](https://github.com/ShahzadaYT/tandemind/releases) · [Quick Start](#install-windows-10-or-11) · [Connect Your Apps](#use-it-from-your-other-apps) · [Hardware Requirements](#what-you-need) · [Privacy](#privacy)
 

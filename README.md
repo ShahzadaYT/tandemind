@@ -9,7 +9,7 @@ A free, open-source Windows desktop app for running AI on your own PC — with f
 [![Release](https://img.shields.io/github/v/release/ShahzadaYT/tandemind?style=flat-square)](https://github.com/ShahzadaYT/tandemind/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?style=flat-square)](#what-you-need)
 [![License](https://img.shields.io/github/license/ShahzadaYT/tandemind?style=flat-square)](LICENSE)
-* **Video Walkthrough:** [Watch on YouTube](https://www.youtube.com/watch?v=-vkR1ArdUWg)
+[![YouTube](https://img.shields.io/badge/YouTube-Watch%20Walkthrough-FF0000?style=flat-square&logo=youtube)](https://www.youtube.com/watch?v=-vkR1ArdUWg)
 
 [Download Latest Release](https://github.com/ShahzadaYT/tandemind/releases) · [Quick Start](#install-windows-10-or-11) · [Connect Your Apps](#use-it-from-your-other-apps) · [Hardware Requirements](#what-you-need) · [Privacy](#privacy)
 
@@ -24,10 +24,10 @@ A free, open-source Windows desktop app for running AI on your own PC — with f
 
 Instead of juggling terminal flags, separate API keys, and local servers, Tandemind puts everything in one desktop app:
 
-* **Chat in one click (no account required):** Talk to a model running on your PC or switch to free cloud models immediately.
-* **Automatic local model setup:** Finds the `.gguf` models you already have, or downloads one that fits your graphics card and picks sensible settings for you.
-* **A coding agent that asks first:** Point it at a project folder. It asks before every file change, runs commands sandboxed, and asks before sending any of your files to a cloud model.
-* **One endpoint for your other apps:** Exposes both OpenAI- and Anthropic-compatible APIs at `http://127.0.0.1:31416`, so **Cursor, Cline, OpenCode, Claude Code**, and similar tools can all point to one address and one key.
+- **Chat in one click (no account required):** Talk to a model running on your PC or switch to free cloud models immediately.
+- **Automatic local model setup:** Finds the `.gguf` models you already have, or downloads one that fits your graphics card and picks sensible settings for you.
+- **A coding agent that asks first:** Point it at a project folder. It asks before every file change, runs commands sandboxed, and asks before sending any of your files to a cloud model.
+- **One endpoint for your other apps:** Exposes both OpenAI- and Anthropic-compatible APIs at `http://127.0.0.1:31416`, so **Cursor, Cline, OpenCode, Claude Code**, and similar tools can all point to one address and one key.
 
 ---
 
@@ -36,8 +36,8 @@ Instead of juggling terminal flags, separate API keys, and local servers, Tandem
 1. Download **`Tandemind-Setup-*.exe`** from [Releases](https://github.com/ShahzadaYT/tandemind/releases).
 2. Run the installer. Windows may show **"Windows protected your PC"** because the installer is not code-signed yet — click **More info**, then **Run anyway**.
 3. Launch Tandemind, then:
-   * Open **Chat** and click **Use free cloud models** to start right away, **or**
-   * Open **Models** to detect or download a local model for your PC.
+   - Open **Chat** and click **Use free cloud models** to start right away, **or**
+   - Open **Models** to detect or download a local model for your PC.
 
 ---
 

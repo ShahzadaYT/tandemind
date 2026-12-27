@@ -104,6 +104,21 @@ describe('suggestSettings', () => {
     expect(s.notes.join(' ')).toContain('stay in RAM');
   });
 
+  it('caches busy experts on the graphics card when the engine can and RAM is free', () => {
+    const s = suggestSettings(big, 40960, 13000, 16000, true);
+    expect(s.settings).toEqual({ kv: 'q8_0', moeCpuLayers: 40, moeCacheMiB: 4000 });
+    expect(s.plan.fits).toBe(true);
+    expect(s.plan.neededMiB).toBeLessThan(10000);
+    expect(suggestSettings(big, 40960, s.plan.neededMiB - 1, 16000, true).settings.moeCacheMiB).toBe(2000); // less room: a smaller cache
+  });
+
+  it('does not use the expert cache without RAM to spare, or on an engine that lacks it', () => {
+    expect(suggestSettings(big, 40960, 13000, 13000, true).settings.moeCacheMiB).toBeUndefined();
+    expect(suggestSettings(big, 40960, 13000, 32000, false).settings.moeCacheMiB).toBeUndefined();
+    expect(suggestSettings(denseBig, 8192, 6000, 32000, true).settings.moeCacheMiB).toBeUndefined();
+    expect(normalizeSettings({ moeCacheMiB: 4000 })).toEqual({}); // nothing in RAM to cache
+  });
+
   it('warns when the RAM for that is not free', () => {
     const s = suggestSettings(big, 40960, 12000, 3000);
     expect(s.ramOk).toBe(false);

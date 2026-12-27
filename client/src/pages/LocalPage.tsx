@@ -19,7 +19,7 @@ import { ModelBrowserPanel } from './SetupPage'
 // the cloud providers, and an optional external backend. English literals on
 // purpose: this page is the fork's own, outside the upstream 60-locale set.
 
-interface RunSettings { kv?: 'f16' | 'q8_0' | 'q4_0'; moeCpuLayers?: number; gpuLayers?: number; threads?: number; batch?: number }
+interface RunSettings { kv?: 'f16' | 'q8_0' | 'q4_0'; moeCpuLayers?: number; moeCacheMiB?: number; gpuLayers?: number; threads?: number; batch?: number }
 interface Estimate {
   context: number
   settings: RunSettings
@@ -207,7 +207,7 @@ const CONTEXT_CHOICES = [4096, 8192, 16384, 32768, 40960, 65536, 98304, 131072, 
 
 /** Run settings for one model: smaller context, a lighter cache, experts in RAM, fewer GPU layers. Shows what it will need before loading. */
 function RunSettingsPanel({ m, defaultContext, disabled, onLoad }: { m: Model; defaultContext: number; disabled: boolean; onLoad: (v: { context: number; settings: RunSettings }) => void }) {
-  const ids = { ctx: useId(), kv: useId(), moe: useId(), gpu: useId(), threads: useId(), batch: useId() }
+  const ids = { ctx: useId(), kv: useId(), moe: useId(), moeCache: useId(), gpu: useId(), threads: useId(), batch: useId() }
   const [context, setContext] = useState(Math.min(m.saved?.context ?? defaultContext, m.maxContext))
   const [settings, setSettings] = useState<RunSettings>(m.saved?.settings ?? {})
   const set = (patch: RunSettings) => setSettings(s => ({ ...s, ...patch }))
@@ -249,6 +249,13 @@ function RunSettingsPanel({ m, defaultContext, disabled, onLoad }: { m: Model; d
             <label htmlFor={ids.moe} className="text-xs font-medium">Expert layers kept in RAM (0 to {m.layers})</label>
             <Input id={ids.moe} type="number" inputMode="numeric" min={0} max={m.layers} value={settings.moeCpuLayers ?? 0} onChange={ev => set({ moeCpuLayers: Math.min(num(ev.target.value) ?? 0, m.layers) })} />
             <p className="text-xs text-muted-foreground">Frees about {gb(((m.sizeMiB * 0.8) / m.layers))} of GPU memory per layer. Speed drops a little for each one.</p>
+          </div>
+        )}
+        {m.moe && !!settings.moeCpuLayers && (
+          <div className={field}>
+            <label htmlFor={ids.moeCache} className="text-xs font-medium">Graphics memory for busy experts, in MB</label>
+            <Input id={ids.moeCache} type="number" inputMode="numeric" min={0} step={500} value={settings.moeCacheMiB ?? 0} onChange={ev => set({ moeCacheMiB: num(ev.target.value) })} />
+            <p className="text-xs text-muted-foreground">Speeds up the experts kept in RAM. 4000 works well, 0 is off.</p>
           </div>
         )}
         <div className={field}>

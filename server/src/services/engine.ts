@@ -1,4 +1,4 @@
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -71,6 +71,21 @@ export function findEngine(env: NodeJS.ProcessEnv = process.env): string | null 
     path.join(home, '.localhub', 'engine', EXE),
   ];
   return candidates.find((c): c is string => !!c && fs.existsSync(c)) ?? null;
+}
+
+const moeCacheSeen = new Map<string, boolean>();
+/** Whether this engine can keep a mixture-of-experts model in RAM with a GPU cache for the busy experts (--moe-cache-mib). */
+export function engineHasMoeCache(engine = findEngine()): boolean {
+  if (!engine || engine.endsWith('.mjs')) return false; // none, or the test double
+  try {
+    const key = `${engine}|${fs.statSync(engine).mtimeMs}`; // an updated engine is asked again
+    let has = moeCacheSeen.get(key);
+    if (has === undefined) {
+      has = execFileSync(engine, ['--help'], { env: engineEnv(engine), timeout: 5000, windowsHide: true, encoding: 'utf8', maxBuffer: 4 << 20, stdio: ['ignore', 'pipe', 'ignore'] }).includes('--moe-cache-mib');
+      moeCacheSeen.set(key, has);
+    }
+    return has;
+  } catch { return false; }
 }
 
 /** Unsloth's llama.cpp build borrows the CUDA runtime DLLs shipped with its torch. */
@@ -340,6 +355,8 @@ export interface RunSettings {
   kv?: 'f16' | 'q8_0' | 'q4_0';
   /** MoE only: expert weights of the first N layers stay in RAM (llama.cpp --n-cpu-moe). */
   moeCpuLayers?: number;
+  /** MoE only: GPU memory (MiB) that caches the busiest of the experts kept in RAM (llama.cpp --moe-cache-mib). */
+  moeCacheMiB?: number;
   /** Layers on the GPU; absent = as many as fit. */
   gpuLayers?: number;
   threads?: number;
@@ -355,14 +372,15 @@ export function normalizeSettings(s: RunSettings | undefined): RunSettings {
   const out: RunSettings = {};
   if (s?.kv && s.kv !== 'f16' && s.kv in KV_SCALE) out.kv = s.kv;
   if (s?.thinking === 'on' || s?.thinking === 'off') out.thinking = s.thinking;
-  for (const k of ['moeCpuLayers', 'gpuLayers', 'threads', 'batch'] as const) {
+  for (const k of ['moeCpuLayers', 'moeCacheMiB', 'gpuLayers', 'threads', 'batch'] as const) {
     const v = Number(s?.[k]);
     if (Number.isFinite(v) && (v > 0 || k === 'gpuLayers') && s?.[k] !== undefined) out[k] = Math.round(v);
   }
+  if (!out.moeCpuLayers) delete out.moeCacheMiB; // nothing in RAM to cache
   return out;
 }
 /** Settings that change how much memory is used; threads and batch do not. */
-const memoryKey = (s: RunSettings) => JSON.stringify([s.kv ?? '', s.moeCpuLayers ?? 0, s.gpuLayers ?? -1]);
+const memoryKey = (s: RunSettings) => JSON.stringify([s.kv ?? '', s.moeCpuLayers ?? 0, s.gpuLayers ?? -1, ...(s.moeCacheMiB ? [s.moeCacheMiB] : [])]);
 const isDefault = (s: RunSettings) => memoryKey(s) === JSON.stringify(['', 0, -1]);
 
 type PlanModel = Pick<GgufModel, 'sizeMiB' | 'layers' | 'kvBytesPerToken' | 'moe' | 'mmprojMiB'>;
@@ -382,7 +400,7 @@ export function planLoad(model: PlanModel, context: number, freeMiB: number, mea
   const expertsOnCpu = cpuLayers * expertMiBPerLayer(model);
   const share = s.gpuLayers !== undefined ? Math.min(s.gpuLayers, all) / all : 1;
   const cacheMiB = model.kvBytesPerToken ? (model.kvBytesPerToken * context * scale) / 1048576 : null;
-  const overhead = cacheMiB !== null ? OVERHEAD_MIB + Math.ceil(cacheMiB) : 700 + Math.ceil((context / 32768) * 900 * scale);
+  const overhead = (s.moeCacheMiB ?? 0) + (cacheMiB !== null ? OVERHEAD_MIB + Math.ceil(cacheMiB) : 700 + Math.ceil((context / 32768) * 900 * scale));
   const weights = (model.sizeMiB - expertsOnCpu) * share;
   const neededMiB = Math.round(measuredMiB !== undefined ? measuredMiB + MARGIN_MIB : weights + overhead + MARGIN_MIB);
   const room = freeMiB - overhead - MARGIN_MIB;
@@ -395,6 +413,10 @@ export function planLoad(model: PlanModel, context: number, freeMiB: number, mea
   return { neededMiB, gpuLayers, totalLayers: all, fits, ramMiB, moeCpuLayers: cpuLayers };
 }
 
+/** Expert cache sizes to try. Qwen4 35B-A3B on an RTX 4080 SUPER: 4000 gave 111-134 tokens/s in 7 GB, 2000 gave 94-101 in 5 GB. */
+const MOE_CACHES = [4000, 2000];
+/** RAM left for everything else when all experts move to RAM. */
+const RAM_SPARE_MIB = 3000;
 const OVERHEAD_MIB = 300; // compute buffers and the CUDA context, beyond weights and cache
 
 // Memory use seen on this PC, per file, context and memory settings, from full-GPU loads.
@@ -420,10 +442,11 @@ export const planModel = (model: GgufModel, context: number, freeMiB: number, se
 export interface Suggestion { context: number; settings: RunSettings; plan: ReturnType<typeof planLoad>; ramOk: boolean; notes: string[] }
 
 /**
- * The gentlest settings that fit: as it is, then an 8-bit cache, then (mixture-of-experts) experts
+ * The gentlest settings that fit: as it is, then an 8-bit cache, then (mixture-of-experts) all experts
+ * in RAM with a GPU cache when the engine can and there is RAM to spare, else just enough experts
  * kept in RAM, then a smaller context, then part of the model on the CPU. Says what it did.
  */
-export function suggestSettings(model: GgufModel, context: number, freeMiB: number, freeRamMiB: number): Suggestion {
+export function suggestSettings(model: GgufModel, context: number, freeMiB: number, freeRamMiB: number, moeCache = engineHasMoeCache()): Suggestion {
   const mk = (c: number, s: RunSettings, notes: string[]): Suggestion => {
     const plan = planModel(model, c, freeMiB, s);
     return { context: c, settings: s, plan, ramOk: plan.ramMiB <= freeRamMiB * 0.9, notes };
@@ -432,6 +455,14 @@ export function suggestSettings(model: GgufModel, context: number, freeMiB: numb
   if (plain.plan.fits) return plain;
   const q8 = mk(context, { kv: 'q8_0' }, ['An 8-bit cache makes it fit.']);
   if (q8.plan.fits) return q8;
+  if (model.moe && moeCache) {
+    for (const moeCacheMiB of MOE_CACHES) {
+      const c = mk(context, { kv: 'q8_0', moeCpuLayers: model.layers, moeCacheMiB }, []);
+      if (!c.plan.fits || c.plan.ramMiB + RAM_SPARE_MIB > freeRamMiB) continue;
+      c.notes.push(`All experts stay in RAM (about ${(c.plan.ramMiB / 1024).toFixed(1)} GB) and the busy ones are cached on the graphics card, so it needs about ${(c.plan.neededMiB / 1024).toFixed(1)} GB there.`);
+      return c;
+    }
+  }
   if (model.moe) {
     const per = expertMiBPerLayer(model);
     const n = Math.ceil((q8.plan.neededMiB - freeMiB) / per);
@@ -911,6 +942,7 @@ function start(db: Db, engine: string, model: GgufModel, req: LoadRequest, conte
   if (model.sampling?.min_p !== undefined) args.push('--min-p', String(model.sampling.min_p));
   if (s.kv) args.push('-fa', 'on', '-ctk', s.kv, '-ctv', s.kv);
   if (s.moeCpuLayers) args.push('--n-cpu-moe', String(s.moeCpuLayers));
+  if (s.moeCacheMiB && engineHasMoeCache(engine)) args.push('--moe-cache-mib', String(s.moeCacheMiB));
   if (s.threads) args.push('-t', String(s.threads));
   if (s.batch) args.push('-b', String(s.batch));
   if (model.mmproj) args.push('--mmproj', model.mmproj);

@@ -9,7 +9,7 @@ import { apiFetch } from '@/lib/api'
 // from this PC's free memory, and the sampling values come from the model file.
 
 type Thinking = 'auto' | 'on' | 'off'
-interface RunSettings { kv?: string; moeCpuLayers?: number; gpuLayers?: number; threads?: number; batch?: number; thinking?: 'on' | 'off' }
+interface RunSettings { kv?: string; moeCpuLayers?: number; moeCacheMiB?: number; gpuLayers?: number; threads?: number; batch?: number; thinking?: 'on' | 'off' }
 interface Info {
   model: { id: string; name: string; path: string; maxContext: number } | null
   loaded?: boolean

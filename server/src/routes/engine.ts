@@ -17,6 +17,7 @@ export const engineRouter = Router();
 const settingsSchema = z.object({
   kv: z.enum(['f16', 'q8_0', 'q4_0']).optional(),
   moeCpuLayers: z.number().int().min(0).max(512).optional(),
+  moeCacheMiB: z.number().int().min(0).max(65536).optional(),
   gpuLayers: z.number().int().min(0).max(512).optional(),
   threads: z.number().int().min(1).max(256).optional(),
   batch: z.number().int().min(32).max(16384).optional(),

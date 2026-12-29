@@ -198,12 +198,12 @@ export function ImportKeysSection({ onImported }: { onImported?: () => void } = 
                           className="w-[220px] font-mono text-xs"
                         />
                         {row.isDuplicate && (
-                          <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                          <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
                             {t('keys.duplicate')}
                           </span>
                         )}
                         {(row.models?.length ?? 0) > 0 && (
-                          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                             {t('keys.importModelCount', { count: row.models!.length })}
                           </span>
                         )}

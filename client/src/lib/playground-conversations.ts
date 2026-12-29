@@ -19,6 +19,21 @@ export interface FusionPanelEntry {
   error?: string
 }
 
+/** A file sent with a message. `text` is what the model was given; its pictures are in `images`, in file order. */
+export interface MessageFile {
+  id: string
+  kind: string
+  filename: string
+  sizeBytes?: number
+  estimatedTokens?: number
+  durationSec?: number
+  pageCount?: number
+  frameTimes?: number[]
+  imageCount?: number
+  text?: string
+  truncated?: boolean
+}
+
 /**
  * One bubble in the Playground transcript. Persisted verbatim (minus
  * `streaming`, see `toStoredMessages`) so a restored conversation renders
@@ -33,6 +48,7 @@ export interface ChatMessage {
   // Rendered as thumbnails in the bubble and replayed as `image_url` data URIs
   // on every follow-up request (see lib/playground-attachments.ts).
   images?: string[]
+  files?: MessageFile[]
   // Request-level failure rendered as a distinct error bubble, not a fake
   // assistant reply.
   isError?: boolean
@@ -80,6 +96,8 @@ export interface ConversationSummary {
   title: string
   model: string | null
   messageCount: number
+  /** Kinds of files in it ('image', 'video', ...). */
+  kinds?: string[]
   createdAt: number
   updatedAt: number
 }
@@ -101,6 +119,8 @@ export interface ConversationPatch {
 export const ACTIVE_CONVERSATION_KEY = 'playground.conversationId'
 /** localStorage key holding whether the conversation sidebar is expanded. */
 export const SIDEBAR_OPEN_KEY = 'playground.sidebarOpen'
+/** Fired when another conversation becomes the open one, so the sidebar can mark it. */
+export const ACTIVE_CONVERSATION_EVENT = 'tandemind:active-chat'
 
 /** Roughly a sidebar row's worth of text. */
 export const AUTO_TITLE_MAX = 40
@@ -120,7 +140,8 @@ export function autoTitle(messages: ChatMessage[]): string {
   // Attachments are appended to the typed text as fenced blocks, so the first
   // line is the part the person actually wrote.
   const line = first.content.split('\n').map(s => s.trim()).find(Boolean) ?? ''
-  const text = line.replace(/\s+/g, ' ').trim()
+  // A message can be files alone: name the chat after the first one.
+  const text = (line || first.files?.[0]?.filename || '').replace(/\s+/g, ' ').trim()
   if (text.length <= AUTO_TITLE_MAX) return text
   return `${text.slice(0, AUTO_TITLE_MAX - 1).trimEnd()}…`
 }
@@ -195,6 +216,15 @@ export function relativeTime(timestamp: number, now: number = Date.now()): {
   return { key: 'daysAgo', count: Math.floor(elapsed / DAY) }
 }
 
+/** Sidebar groups by the day a chat was last used, newest first. Empty groups are left out. */
+export function groupByDay<T extends { updatedAt: number }>(rows: T[], now = new Date()): { label: string; rows: T[] }[] {
+  const midnight = (daysAgo: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo).getTime()
+  const starts = [['Today', midnight(0)], ['Yesterday', midnight(1)], ['Last 7 days', midnight(7)], ['Older', -Infinity]] as const
+  return starts
+    .map(([label, start], i) => ({ label, rows: rows.filter(r => r.updatedAt >= start && (i === 0 || r.updatedAt < starts[i - 1][1])) }))
+    .filter(g => g.rows.length > 0)
+}
+
 /** The stored active-conversation id, or null when there isn't a usable one. */
 export function readActiveConversationId(): number | null {
   try {
@@ -214,6 +244,7 @@ export function writeActiveConversationId(id: number | null): void {
   } catch {
     // Private-mode / quota failures are not worth breaking a chat over.
   }
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(ACTIVE_CONVERSATION_EVENT))
 }
 
 export function listConversations(): Promise<ConversationSummary[]> {

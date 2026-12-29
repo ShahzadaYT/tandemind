@@ -260,7 +260,7 @@ export function AddKeyForm({ onSuccess, initialPlatform }: { onSuccess: (offer?:
               <button
                 type="button"
                 onClick={() => setSeveral(v => !v)}
-                className={`text-[11px] underline-offset-2 hover:underline ${severalMode ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                className={`text-xs underline-offset-2 hover:underline ${severalMode ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
               >
                 {t('keys.pasteSeveral')}
               </button>
@@ -287,7 +287,7 @@ export function AddKeyForm({ onSuccess, initialPlatform }: { onSuccess: (offer?:
           )}
           {addAttempted && <FieldError error={keyError} />}
           {isKeyless && (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {t(platform === 'hfspaces' ? 'keys.spacesTokenHint' : 'keys.keyOptionalHint')}
             </p>
           )}

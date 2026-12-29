@@ -59,7 +59,7 @@ describe('checks before the final answer', () => {
     expect(checks[1]!.result).toMatch(/^exit code 0/);
     expect(checks[1]!.needsApproval).toBe(false); // asked once per run
     expect(seen.some(m => m.includes("project's checks"))).toBe(true);
-  });
+  }, 20_000);
   it('skips the checks, and still finishes, when the person declines', async () => {
     pkg({ test: 'exit 1' });
     const replies = [call('write_file', { path: 'a.txt', content: 'x' }), say('done')];

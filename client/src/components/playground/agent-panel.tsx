@@ -85,14 +85,14 @@ function ApprovalCard({ step, onAnswer, busy }: { step: AgentStep; onAnswer: (ok
         </>
       ) : tool === 'edit_file' ? (
         <>
-          <p className="mt-3 text-[11px] font-medium text-muted-foreground">Now</p>
+          <p className="mt-3 text-xs font-medium text-muted-foreground">Now</p>
           <pre className={`${codeBox} mt-1 bg-destructive/10`}>{String(a.old_text ?? '')}</pre>
-          <p className="mt-2 text-[11px] font-medium text-muted-foreground">After</p>
+          <p className="mt-2 text-xs font-medium text-muted-foreground">After</p>
           <pre className={`${codeBox} mt-1 bg-primary/10`}>{String(a.new_text ?? '') || '(these lines are removed)'}</pre>
         </>
       ) : tool === 'edit_lines' ? (
         <>
-          <p className="mt-3 text-[11px] font-medium text-muted-foreground">Lines {String(a.start_line ?? '?')}–{String(a.end_line ?? '?')}</p>
+          <p className="mt-3 text-xs font-medium text-muted-foreground">Lines {String(a.start_line ?? '?')}–{String(a.end_line ?? '?')}</p>
           <pre className={`${codeBox} mt-1 bg-primary/10`}>{String(a.new_text ?? '') || '(these lines are removed)'}</pre>
         </>
       ) : (
@@ -165,7 +165,7 @@ function StepRow({ step }: { step: AgentStep }) {
       <div className="text-sm leading-relaxed break-words"><Markdown>{step.text ?? ''}</Markdown></div>
       <div className="mt-1 flex items-center gap-2">
         {step.text && <CopyButton text={step.text} />}
-        {step.model && !step.route && <span className="font-mono text-[11px] text-muted-foreground" title={step.model}>{shortModel(step.model)}</span>}
+        {step.model && !step.route && <span className="font-mono text-xs text-muted-foreground" title={step.model}>{shortModel(step.model)}</span>}
       </div>
       {step.route && <RouteLine route={step.route} />}
     </li>
@@ -195,7 +195,7 @@ function Changes({ run }: { run: AgentRun }) {
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-0 flex-1">
           <p className="text-xs font-medium">{n === 1 ? '1 file changed' : `${n} files changed`}</p>
-          <p className="mt-0.5 font-mono text-[11px] break-all text-muted-foreground">{run.changed.join(', ')}</p>
+          <p className="mt-0.5 font-mono text-xs break-all text-muted-foreground">{run.changed.join(', ')}</p>
         </div>
         {undone || run.undone
           ? <span className="text-xs text-muted-foreground" role="status">Changes undone</span>
@@ -407,7 +407,7 @@ export function AgentPanel({ model, mode, onSaved, attach, onBack, backLabel = '
             </p>
             <ol className="mt-4 flex flex-wrap justify-center gap-x-5 gap-y-1.5 text-xs text-muted-foreground" aria-label="How it works">
               {['Pick a folder', 'Say the job', 'Approve each step'].map((s, i) => (
-                <li key={s} className="flex items-center gap-1.5"><span aria-hidden className="grid size-5 place-items-center rounded-full bg-primary/10 text-[11px] font-medium text-primary tabular-nums">{i + 1}</span>{s}</li>
+                <li key={s} className="flex items-center gap-1.5"><span aria-hidden className="grid size-5 place-items-center rounded-full bg-primary/10 text-xs font-medium text-primary tabular-nums">{i + 1}</span>{s}</li>
               ))}
             </ol>
           </div>
@@ -496,10 +496,10 @@ export function AgentPanel({ model, mode, onSaved, attach, onBack, backLabel = '
         <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" title={run.folder}>
           <FolderOpen className="size-3.5 shrink-0" aria-hidden /><span className="truncate">{folderName}</span>
         </span>
-        {run.onCloud && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px]"><Cloud className="size-3" aria-hidden />Cloud</span>}
-        {run.sessionApproved && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px]"><Check className="size-3" aria-hidden />Session approved</span>}
+        {run.onCloud && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs"><Cloud className="size-3" aria-hidden />Cloud</span>}
+        {run.sessionApproved && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs"><Check className="size-3" aria-hidden />Session approved</span>}
         <span className="flex-1" />
-        <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums" title="Steps used">{run.modelCalls}/{run.maxSteps}</span>
+        <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums" title="Steps used">{run.modelCalls}/{run.maxSteps}</span>
         {active
           ? <Button size="sm" variant="destructive" onClick={() => void stopAgentRun(run.id).finally(() => qc.invalidateQueries({ queryKey: ['agent-run', run.id] }))}><Square className="size-3.5" />Stop</Button>
           : <Button size="sm" variant="outline" onClick={() => { if (onBack) return onBack(); setRunId(null); setTask(''); setTurns([]); setReply(''); setError(''); history.current = { messages: [], id: null }; onThread?.(null) }}>{onBack ? backLabel : 'New task'}</Button>}

@@ -55,6 +55,8 @@ import { startStreamKeepalive, streamKeepaliveMs } from '../lib/stream-keepalive
 import { handleHubMode } from '../services/hub-modes.js';
 import { useLocalModel } from '../services/engine.js';
 import { LocalLaneError } from '../services/local-lane.js';
+import { transcribeLocally, whisperInstalled, whisperStatus } from '../services/local-whisper.js';
+import { routePref } from '../services/route-pref.js';
 
 export const proxyRouter = Router();
 
@@ -1336,6 +1338,40 @@ const transcriptionUpload = multer({
   limits: { fileSize: MAX_TRANSCRIPTION_BYTES, files: 1 },
 });
 
+/** Names that mean "you choose": speech is written out on this PC when it can be. */
+const LOCAL_SPEECH_MODELS = new Set(['auto', 'whisper-1', 'local-whisper']);
+const speechError = (res: Response, status: number, message: string, code?: string) => { res.status(status).json({ error: { message, type: status < 500 ? 'invalid_request_error' : 'server_error', ...(code ? { code } : {}) } }); };
+const vttTime = (s: number) => new Date(Math.round(s * 1000)).toISOString().slice(11, 23);
+
+/** Speech to text on this PC. True when the request was answered (also with an error), false when the cloud may try. */
+async function answeredLocally(req: Request, res: Response, model: string, format: string, language?: string): Promise<boolean> {
+  const only = routePref() === 'local-only' || model === 'local-whisper';
+  if (!LOCAL_SPEECH_MODELS.has(model)) {
+    if (only) speechError(res, 400, 'Local only is on, so your voice stays on this PC. Pick "auto" as the speech model, or change it under Models > On this PC.');
+    return only;
+  }
+  if (!whisperInstalled()) {
+    if (only) speechError(res, 503, 'Speech recognition is not on this PC yet. Install it once from the microphone button (365 MB).', 'local_speech_missing');
+    return only;
+  }
+  const gone = new AbortController();
+  res.once('close', () => gone.abort());
+  let out: Awaited<ReturnType<typeof transcribeLocally>>;
+  try { out = await transcribeLocally(req.file!.buffer, { language, signal: gone.signal }); }
+  catch (err) {
+    if (res.destroyed) return true;
+    if (only) speechError(res, 502, `transcription error: ${(err as Error).message}`);
+    return only;
+  }
+  res.setHeader('X-Provider', 'local');
+  res.setHeader('X-Model', safeHeaderValue(whisperStatus().model));
+  if (format === 'text') res.type('text/plain').send(out.text);
+  else if (format === 'vtt') res.type('text/vtt').send(`WEBVTT\n${out.segments.map(s => `\n${vttTime(s.start)} --> ${vttTime(s.end)}\n${s.text}\n`).join('')}`);
+  else if (format === 'verbose_json') res.json({ task: 'transcribe', language: language ?? null, duration: out.segments.at(-1)?.end ?? null, text: out.text, segments: out.segments });
+  else res.json({ text: out.text });
+  return true;
+}
+
 const TRANSCRIPTION_FORMATS = new Set(['json', 'text', 'verbose_json', 'srt', 'vtt']);
 
 function transcriptionBadRequest(res: Response, message: string, code?: string): void {
@@ -1399,6 +1435,7 @@ proxyRouter.post('/audio/transcriptions', (req: Request, res: Response, next) =>
   const language = typeof req.body?.language === 'string' && req.body.language.trim() ? req.body.language.trim() : undefined;
   const prompt = typeof req.body?.prompt === 'string' && req.body.prompt ? req.body.prompt : undefined;
 
+  if (await answeredLocally(req, res, model, responseFormat, language)) return;
   try {
     const result = await runTranscription(model, {
       file: file.buffer,

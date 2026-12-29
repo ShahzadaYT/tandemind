@@ -37,7 +37,7 @@ export function AxisBar({ value, color }: { value: number | undefined; color: st
       <div className="h-1.5 w-12 rounded-full bg-muted overflow-hidden">
         <div className="h-full rounded-full" style={{ width: `${Math.round(v * 100)}%`, backgroundColor: color }} />
       </div>
-      <span className="font-mono text-[11px] text-muted-foreground tabular-nums w-7 text-right">
+      <span className="font-mono text-xs text-muted-foreground tabular-nums w-7 text-right">
         {value === undefined ? '–' : Math.round(v * 100)}
       </span>
     </div>
@@ -55,7 +55,7 @@ export function AxisNoData() {
     <Tooltip text={t('models.noDataTitle')}>
       <div className="flex items-center gap-1.5 cursor-help">
         <div className="h-1.5 w-12 rounded-full border border-dashed border-muted-foreground/30" />
-        <span className="text-[10px] text-muted-foreground/60 whitespace-nowrap">{t('models.noData')}</span>
+        <span className="text-xs text-muted-foreground/60 whitespace-nowrap">{t('models.noData')}</span>
       </div>
     </Tooltip>
   )
@@ -95,7 +95,7 @@ export function AxisRangeBar({ values, color }: { values: (number | undefined)[]
           style={{ width: `${lo}%`, backgroundColor: color }}
         />
       </div>
-      <span className="font-mono text-[11px] text-muted-foreground tabular-nums min-w-7 text-right whitespace-nowrap">
+      <span className="font-mono text-xs text-muted-foreground tabular-nums min-w-7 text-right whitespace-nowrap">
         {lo}–{hi}
       </span>
     </div>
@@ -168,7 +168,7 @@ export function RateLimitBadge({ rows, size = 'sm' }: { rows: RateLimitUsageRow[
     : ratio >= 0.7
       ? 'bg-amber-600/15 text-amber-700 dark:text-amber-400'
       : 'bg-muted text-muted-foreground'
-  const scale = size === 'md' ? 'text-[11px] px-2 py-0.5' : 'text-[10px] px-1.5 py-0.5'
+  const scale = size === 'md' ? 'text-xs px-2 py-0.5' : 'text-xs px-1.5 py-0.5'
   return (
     <span title={t('models.rateLimitUsageTitle')} className={`rounded-full tabular-nums ${scale} ${tone}`}>
       {t('models.rateLimitUsage', { kind: tightest.kind, used: tightest.used, limit: tightest.limit })}
@@ -186,7 +186,7 @@ function EgressBadge({ rows }: { rows: Row[] }) {
     .map(r => `${providerLabel(r)}: ${t('models.egressViaProxy', { host: proxyHost(r.egress?.proxyUrl) || t('models.egressGlobalProxy') })}`)
     .join('\n')
   return (
-    <span title={title} className="text-[10px] rounded-full px-1.5 py-0.5 bg-sky-100 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300">
+    <span title={title} className="text-xs rounded-full px-1.5 py-0.5 bg-sky-100 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300">
       {t('models.egressBadgeProxy')}
     </span>
   )
@@ -235,7 +235,7 @@ export function RowContent({
           {row.supportsVision && (
             <span
               title={t('models.visionTitle')}
-              className="text-[10px] rounded-full px-1.5 py-0.5 bg-cyan-600/15 text-cyan-700 dark:bg-cyan-400/15 dark:text-cyan-400"
+              className="text-xs rounded-full px-1.5 py-0.5 bg-cyan-600/15 text-cyan-700 dark:bg-cyan-400/15 dark:text-cyan-400"
             >
               {t('models.vision')}
             </span>
@@ -243,7 +243,7 @@ export function RowContent({
           {row.supportsTools && (
             <span
               title={t('models.toolsTitle')}
-              className="text-[10px] rounded-full px-1.5 py-0.5 bg-violet-600/15 text-violet-700 dark:bg-violet-400/15 dark:text-violet-400"
+              className="text-xs rounded-full px-1.5 py-0.5 bg-violet-600/15 text-violet-700 dark:bg-violet-400/15 dark:text-violet-400"
             >
               {t('models.tools')}
             </span>
@@ -252,19 +252,19 @@ export function RowContent({
           {row.retiredUpstream && (
             <span
               title={row.retiredReason ?? undefined}
-              className="text-[10px] rounded-full px-1.5 py-0.5 bg-rose-600/15 text-rose-700 dark:bg-rose-400/15 dark:text-rose-400"
+              className="text-xs rounded-full px-1.5 py-0.5 bg-rose-600/15 text-rose-700 dark:bg-rose-400/15 dark:text-rose-400"
             >
               {t('models.retired')}
             </span>
           )}
           {(row.penalty ?? 0) > 0 && (
-            <span className="text-[10px] text-amber-600 dark:text-amber-400">{t('models.penalty', { value: row.penalty })}</span>
+            <span className="text-xs text-amber-600 dark:text-amber-400">{t('models.penalty', { value: row.penalty })}</span>
           )}
           {row.totalRequests !== undefined && row.totalRequests > 0 && (
-            <span className="text-[10px] text-muted-foreground/60 tabular-nums">{t('models.obs', { count: row.totalRequests })}</span>
+            <span className="text-xs text-muted-foreground/60 tabular-nums">{t('models.obs', { count: row.totalRequests })}</span>
           )}
         </div>
-        <div className="text-[11px] text-muted-foreground/70 tabular-nums mt-0.5">
+        <div className="text-xs text-muted-foreground/70 tabular-nums mt-0.5">
           {/* Token budget only when it's a real token count; rate-limited models
               (NVIDIA's "free · 40 RPM") show their rate, not "… tok/mo".
 
@@ -296,7 +296,7 @@ export function RowContent({
       <td className="py-2 pr-3 align-middle">{row.totalRequests === 0 ? <AxisNoData /> : <AxisBar value={row.reliability} color="#22c55e" />}</td>
       <td className="py-2 pr-3 align-middle">{row.totalRequests === 0 ? <AxisNoData /> : <AxisBar value={row.speed} color="#3b82f6" />}</td>
       <td className="py-2 pr-3 align-middle"><AxisBar value={row.intelligence} color="#a855f7" /></td>
-      <td className="py-2 pr-3 align-middle font-mono text-[11px] text-muted-foreground tabular-nums">
+      <td className="py-2 pr-3 align-middle font-mono text-xs text-muted-foreground tabular-nums">
         {guard < 0.999 ? `×${guard.toFixed(2)}` : '—'}
       </td>
       <td className="py-2 pr-3 align-middle text-right font-mono text-xs font-medium tabular-nums">
@@ -453,36 +453,36 @@ export function GroupHeaderCells({ group, rank, dragHandle, editableRank, onMove
             {solo
               ? <span className="text-xs text-muted-foreground" title={memberEndpointTitle(group.members[0], siblings)}>{memberProviderLabel(group.members[0], siblings)}</span>
               : <Tooltip text={t('models.servedBy', { providers: group.members.map(m => memberProviderLabel(m, siblings)).join('\n') })}>
-                  <span className="text-[10px] rounded-full px-1.5 py-0.5 bg-muted text-muted-foreground">{t('models.providerCount', { count: group.members.length })}</span>
+                  <span className="text-xs rounded-full px-1.5 py-0.5 bg-muted text-muted-foreground">{t('models.providerCount', { count: group.members.length })}</span>
                 </Tooltip>}
             {quota && (
-              <span title={quota.title} className="text-[10px] rounded-full px-1.5 py-0.5 bg-muted text-muted-foreground tabular-nums">
+              <span title={quota.title} className="text-xs rounded-full px-1.5 py-0.5 bg-muted text-muted-foreground tabular-nums">
                 {quota.text}
               </span>
             )}
             <RateLimitBadge rows={rateRows} />
             {maxCtx > 0 && (
-              <span title={t('models.ctxTitle')} className="text-[10px] rounded-full px-1.5 py-0.5 bg-muted text-muted-foreground tabular-nums">
+              <span title={t('models.ctxTitle')} className="text-xs rounded-full px-1.5 py-0.5 bg-muted text-muted-foreground tabular-nums">
                 {t('models.ctxBadge', { size: formatContext(maxCtx) })}
               </span>
             )}
             {vision && (
-              <span title={t('models.visionTitle')} className="text-[10px] rounded-full px-1.5 py-0.5 bg-cyan-600/15 text-cyan-700 dark:bg-cyan-400/15 dark:text-cyan-400">{t('models.vision')}</span>
+              <span title={t('models.visionTitle')} className="text-xs rounded-full px-1.5 py-0.5 bg-cyan-600/15 text-cyan-700 dark:bg-cyan-400/15 dark:text-cyan-400">{t('models.vision')}</span>
             )}
             {tools && (
-              <span title={t('models.toolsTitle')} className="text-[10px] rounded-full px-1.5 py-0.5 bg-violet-600/15 text-violet-700 dark:bg-violet-400/15 dark:text-violet-400">{t('models.tools')}</span>
+              <span title={t('models.toolsTitle')} className="text-xs rounded-full px-1.5 py-0.5 bg-violet-600/15 text-violet-700 dark:bg-violet-400/15 dark:text-violet-400">{t('models.tools')}</span>
             )}
             {workingMembers.length > 0 ? (
-              <span title="Verified working by live probe" className="text-[10px] rounded-full px-1.5 py-0.5 bg-emerald-600/15 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-400 tabular-nums">
+              <span title="Verified working by live probe" className="text-xs rounded-full px-1.5 py-0.5 bg-emerald-600/15 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-400 tabular-nums">
                 Working{bestLatency != null ? ` · ${bestLatency}ms` : ''}
               </span>
             ) : allUnavailable ? (
-              <span title="Failed live probe" className="text-[10px] rounded-full px-1.5 py-0.5 bg-destructive/15 text-destructive">
+              <span title="Failed live probe" className="text-xs rounded-full px-1.5 py-0.5 bg-destructive/15 text-destructive">
                 Unavailable
               </span>
             ) : null}
             {isNew && (
-              <span className="text-[10px] rounded-full px-1.5 py-0.5 bg-primary/15 text-primary">
+              <span className="text-xs rounded-full px-1.5 py-0.5 bg-primary/15 text-primary">
                 New
               </span>
             )}
@@ -502,7 +502,7 @@ export function GroupHeaderCells({ group, rank, dragHandle, editableRank, onMove
       <td className="py-2 pr-3 align-middle">{measured.length === 0 ? <AxisNoData /> : <AxisRangeBar values={measured.map(m => m.reliability)} color="#22c55e" />}</td>
       <td className="py-2 pr-3 align-middle">{measured.length === 0 ? <AxisNoData /> : <AxisRangeBar values={measured.map(m => m.speed)} color="#3b82f6" />}</td>
       <td className="py-2 pr-3 align-middle"><AxisRangeBar values={group.members.map(m => m.intelligence)} color="#a855f7" /></td>
-      <td className="py-2 pr-3 align-middle font-mono text-[11px] text-muted-foreground tabular-nums">{guard < 0.999 ? `×${guard.toFixed(2)}` : '—'}</td>
+      <td className="py-2 pr-3 align-middle font-mono text-xs text-muted-foreground tabular-nums">{guard < 0.999 ? `×${guard.toFixed(2)}` : '—'}</td>
       <td className="py-2 pr-3 align-middle text-right font-mono text-xs font-medium tabular-nums">
         {solo ? (
           best.score !== undefined ? best.score.toFixed(3) : '–'
@@ -510,7 +510,7 @@ export function GroupHeaderCells({ group, rank, dragHandle, editableRank, onMove
           <Tooltip text={t('models.perProviderScores', { list: scoreBreakdown })}>
             <span className="inline-flex flex-col items-end cursor-help">
               <span>{best.score !== undefined ? best.score.toFixed(3) : '–'}</span>
-              <span className="text-[10px] font-normal text-muted-foreground/60 whitespace-nowrap">{t('models.bestOfN', { count: group.members.length })}</span>
+              <span className="text-xs font-normal text-muted-foreground/60 whitespace-nowrap">{t('models.bestOfN', { count: group.members.length })}</span>
             </span>
           </Tooltip>
         )}

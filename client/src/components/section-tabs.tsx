@@ -6,6 +6,7 @@ export const ModelsTabs = () => (
     { to: '/models/local', label: 'On this PC' },
     { to: '/models/cloud', label: 'Cloud keys' },
     { to: '/models/chat', label: 'Cloud order' },
+    { to: '/models/overview', label: 'Overview' },
   ]} />
 )
 export const ActivityTabs = () => (

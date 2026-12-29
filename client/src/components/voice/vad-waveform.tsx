@@ -7,7 +7,7 @@ import { barHeights, WAVE_BAR_COUNT } from '@/lib/waveform'
 // it follows the text colour in both themes. Everything is torn down on
 // unmount — the analyser, the context, the frame loop.
 
-export function DictationWave({ stream, className }: { stream: MediaStream; className?: string }) {
+export function VadWaveform({ stream, className }: { stream: MediaStream; className?: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {

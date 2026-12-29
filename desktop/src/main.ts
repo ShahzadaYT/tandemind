@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, Notification, dialog, ipcMain, clipboard, nativeTheme, net, screen, shell, type Tray } from 'electron';
+import { app, BrowserWindow, desktopCapturer, Notification, dialog, ipcMain, clipboard, nativeTheme, net, screen, shell, type Tray } from 'electron';
 import { startServer, onApprovalNeeded, ensureSessionToken, getUnifiedApiKey, isAutoUpdateCheckEnabled, backupBeforeUpdate, outboundProxyUrl, setCatalogFallbackFetch } from './server.mjs';
 import { loadConfig, saveConfig } from './config.js';
 import { installFileLogger } from './logger.js';
@@ -177,6 +177,15 @@ if (!app.requestSingleInstanceLock()) {
     const win = BrowserWindow.fromWebContents(e.sender);
     const res = await (win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options));
     return res.canceled ? null : (res.filePaths[0] ?? null);
+  });
+  ipcMain.handle('localhub:capture-sources', async (e) => {
+    if (e.sender !== getDashboardWindow()?.webContents) return [];
+    const { size, scaleFactor } = screen.getPrimaryDisplay();
+    const shots = await desktopCapturer.getSources({
+      types: ['screen', 'window'],
+      thumbnailSize: { width: Math.round(size.width * scaleFactor), height: Math.round(size.height * scaleFactor) },
+    });
+    return shots.filter(s => !s.thumbnail.isEmpty()).map(s => ({ id: s.id, name: s.name, dataUrl: s.thumbnail.toDataURL() }));
   });
   // Dashboard → the in-app updater (preload __FREEAPI_UPDATER__). Each call
   // returns the new state; progress arrives as 'freeapi:update-state' events.

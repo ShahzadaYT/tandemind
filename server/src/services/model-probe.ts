@@ -30,7 +30,8 @@
 import { getModelEgress } from './model-egress.js';
 import type { Scheduler } from '../lib/scheduler.js';
 import type { Db } from '../db/types.js';
-import { getDb, getSetting } from '../db/index.js';
+import { getDb, getSetting, setSetting } from '../db/index.js';
+import { routePref } from './route-pref.js';
 import { resolveProvider } from '../providers/index.js';
 import { decrypt } from '../lib/crypto.js';
 import { decryptProxyUrl } from '../lib/key-proxy.js';
@@ -199,7 +200,9 @@ export async function probeModel(candidate: ProbeCandidate, deps: ModelProbeRequ
   } catch (err: any) {
     const message = sanitizeProviderErrorMessage(err?.message ?? err);
     const transport = /(?:fetch failed|network|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|certificate|TLS|timeout)/i.test(message);
-    if (transport || err?.name === 'AbortError') return { status: 'error', error: message };
+    // Busy is not gone: a free model over its limit answers again in a minute.
+    const busy = err?.status === 429 || /\b429\b|too many requests|rate.?limit/i.test(message);
+    if (transport || busy || err?.name === 'AbortError') return { status: 'error', error: message };
     return { status: 'unavailable', error: message };
   }
 }
@@ -333,6 +336,29 @@ export async function runModelProbePass(opts: ProbePassOptions = {}): Promise<Pr
   return { probed, outcomes };
 }
 
+/** Models of volunteers' PCs (slow, one job each) and of this PC (testing one would load it). */
+const NOT_DAILY = new Set(['aihorde', 'custom']);
+const DAILY_MS = 20 * 60 * 60_000; // a morning start still counts when yesterday's was a little later
+export const dailyProbeOn = (): boolean => getSetting('model_probe_daily') !== 'off';
+
+/**
+ * The "Test models" button, by itself: every cloud model that is switched on, once a day, soon after the start.
+ * Routing then tries the ones that did not answer last. Returns null when there is nothing to do.
+ */
+export async function runDailyProbe(opts: Pick<ProbePassOptions, 'chat' | 'now'> = {}): Promise<ProbePassResult | null> {
+  const now = opts.now ?? Date.now();
+  if (!dailyProbeOn() || routePref() === 'local-only' || now - Number(getSetting('model_probe_daily_at') ?? 0) < DAILY_MS) return null;
+  const select = () => selectProbeCandidates(getDb(), 500, now, { force: true }).filter(c => !NOT_DAILY.has(c.platform)).slice(0, 100);
+  if (select().length === 0) return null;
+  setSetting('model_probe_daily_at', String(now));
+  const pass = await runModelProbePass({ ...opts, force: true, maxProbes: 100, select });
+  // No answer in a minute while others did answer: that is the model, not the internet.
+  if (pass.outcomes.some(o => o.outcome.status === 'working')) {
+    for (const o of pass.outcomes) if (o.outcome.status === 'error' && /time(d )?.?out|abort/i.test(o.outcome.error ?? '')) recordProbeResult(getDb(), o, { status: 'unavailable' });
+  } else if (pass.outcomes.every(o => o.outcome.status === 'error')) setSetting('model_probe_daily_at', String(now - DAILY_MS + 60 * 60_000)); // offline: again in an hour
+  return pass;
+}
+
 // Overlap guard, same shape as checkAllKeys / runCooldownProbePass.
 let passInFlight: Promise<ProbePassResult> | null = null;
 
@@ -345,8 +371,11 @@ function runGuardedPass(): Promise<ProbePassResult> {
 }
 
 let cancelProbeJob: (() => void) | null = null;
+let cancelDaily: (() => void) | null = null;
 
 export function startModelProbe(scheduler: Scheduler): void {
+  // Looked at every minute, so it also starts after Local only is switched off or the PC wakes up.
+  cancelDaily ??= scheduler.every(60_000, () => runDailyProbe().then(() => {}, err => console.error('[ModelProbe] daily test failed:', err)), { name: 'model-probe-daily' });
   if (cancelProbeJob) return;
   let dbAuto = false;
   try { dbAuto = getSetting('model_probe_auto') === '1'; } catch { /* db not initialized yet */ }
@@ -362,6 +391,8 @@ export function startModelProbe(scheduler: Scheduler): void {
 }
 
 export function stopModelProbe(): void {
+  cancelDaily?.();
+  cancelDaily = null;
   if (cancelProbeJob) {
     cancelProbeJob();
     cancelProbeJob = null;

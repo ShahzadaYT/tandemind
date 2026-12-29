@@ -266,7 +266,7 @@ function UpdatesContent() {
           return (
             <Status icon="new" title={t('settings.updateAvailable')} detail={releaseNotes}>
               <div className="mt-3 flex items-start gap-2 rounded-lg bg-muted/60 py-1.5 ps-3 pe-1.5">
-                <code className="min-w-0 flex-1 break-all py-1 font-mono text-[11px] text-muted-foreground">{command}</code>
+                <code className="min-w-0 flex-1 break-all py-1 font-mono text-xs text-muted-foreground">{command}</code>
                 <CopyButton text={command} className="size-7 shrink-0" label={t('common.copy')} />
               </div>
               {result.installation === 'source' && (

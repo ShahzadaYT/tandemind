@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -28,6 +28,15 @@ describe('recommendSettings', () => {
     const r = recommendSettings(model(30000), 'agent', 13500);
     expect(r).toMatchObject({ fits: false, allowPartial: true });
     expect(r.why).toContain('processor');
+  });
+  it('a big mixture-of-experts model gets 64k when there is RAM for it, and less when there is not', () => {
+    const moe = model(15679, { layers: 41, moe: true, kvBytesPerToken: 20992 });
+    vi.stubEnv('LOCALHUB_RAM_FREE_MIB', '20000');
+    const r = recommendSettings(moe, 'chat', 14000);
+    expect(r).toMatchObject({ context: 65536, settings: { kv: 'q8_0', moeCpuLayers: 41 } });
+    vi.stubEnv('LOCALHUB_RAM_FREE_MIB', '1500');
+    expect(recommendSettings(moe, 'chat', 14000).context).toBeLessThan(65536);
+    vi.unstubAllEnvs();
   });
   it('never suggests more context than the model supports', () => {
     expect(recommendSettings(model(2600, { maxContext: 4096 }), 'agent', 14000).context).toBe(4096);

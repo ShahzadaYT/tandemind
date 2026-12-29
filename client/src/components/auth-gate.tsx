@@ -221,7 +221,7 @@ function AuthForm({
             {!hidePasswordForm && (
               <div className="relative flex items-center py-1">
                 <div className="flex-1 border-t" />
-                <span className="px-3 text-[11px] text-muted-foreground">
+                <span className="px-3 text-xs text-muted-foreground">
                   {t('auth.orContinueWithPassword')}
                 </span>
                 <div className="flex-1 border-t" />

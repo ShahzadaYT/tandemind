@@ -196,7 +196,7 @@ export default function FusionPage() {
                       <div key={id} className="flex items-center gap-3 text-xs">
                         <span className="min-w-0 flex-1 truncate">
                           <span className="font-medium">{unavailableLabel(id)}</span>
-                          {unavailableLabel(id) !== id && <span className="ml-2 font-mono text-[11px] text-muted-foreground">{id}</span>}
+                          {unavailableLabel(id) !== id && <span className="ml-2 font-mono text-xs text-muted-foreground">{id}</span>}
                         </span>
                         <Button type="button" size="xs" variant="ghost" className="shrink-0" onClick={() => toggleModel(id)}>
                           {t('fusion.removeMember')}
@@ -258,9 +258,9 @@ export default function FusionPage() {
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="text-sm font-medium">{o.label}</span>
-                            <span className="ml-2 font-mono text-[11px] text-muted-foreground">{o.value}</span>
+                            <span className="ml-2 font-mono text-xs text-muted-foreground">{o.value}</span>
                           </span>
-                          <Badge variant="secondary" className="text-[10px]">
+                          <Badge variant="secondary" className="text-xs">
                             {o.providerCount > 1 ? t('models.providerCount', { count: o.providerCount }) : o.platform}
                           </Badge>
                         </button>
@@ -345,7 +345,7 @@ export default function FusionPage() {
               <h2 className="text-sm font-medium">{t('fusion.howToUse')}</h2>
             </div>
             <p className="text-xs text-muted-foreground mb-2">{t('fusion.howToUseHelp')}</p>
-            <pre className="overflow-x-auto rounded-lg bg-background p-3 text-[11px] leading-relaxed font-mono border">{`POST /v1/chat/completions
+            <pre className="overflow-x-auto rounded-lg bg-background p-3 text-xs leading-relaxed font-mono border">{`POST /v1/chat/completions
 {
   "model": "fusion",
   "messages": [ ... ]

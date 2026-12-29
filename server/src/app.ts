@@ -10,6 +10,7 @@ import { engineRouter } from './routes/engine.js';
 import { agentRouter } from './routes/agent.js';
 import { extensionsRouter } from './routes/extensions.js';
 import { skillsRouter } from './routes/skills.js';
+import { memoryRouter } from './routes/memory.js';
 import { recipesRouter } from './routes/recipes.js';
 import { schedulesRouter } from './routes/schedules.js';
 import { appUpdateRouter } from './routes/app-update.js';
@@ -20,6 +21,8 @@ import { setupRouter } from './routes/setup.js';
 import { freeProvidersRouter } from './routes/free-providers.js';
 import { getSetting } from './db/index.js';
 import { clientProfilesRouter } from './routes/client-profiles.js';
+import { attachmentsRouter } from './routes/attachments.js';
+import { voiceRouter } from './routes/voice.js';
 import { CONVERSATION_BODY_LIMIT, conversationsRouter } from './routes/conversations.js';
 import { logsRouter } from './routes/logs.js';
 import { modelsRouter } from './routes/models.js';
@@ -79,7 +82,7 @@ const DEFAULT_DASHBOARD_ORIGINS = [
 // must run before first paint. Kept as a literal so the CSP header stays a
 // constant string; csp-inline-bootstrap.test.ts recomputes it from the real
 // index.html (source and build) and fails if the two ever drift apart.
-export const INLINE_BOOTSTRAP_SHA = "'sha256-4Mz/yZAENQGlTAAeE1WqXruXCripvlvl0s+Q9S1VS4A='";
+export const INLINE_BOOTSTRAP_SHA = "'sha256-47uJfTM07mSK8gNkJt5BNwYdWgXiE124YgUGdUWyW5k='";
 
 // A build asset is safe to cache forever+immutable when its URL is
 // content-addressed. Vite parks every hashed chunk (JS, CSS, fonts, images)
@@ -129,7 +132,7 @@ export function apiCompressionFilter(req: express.Request, res: express.Response
   return compression.filter(req, res);
 }
 
-const CLOUD_ONLY_V1 = /^\/(embeddings|rerank|search|text\/|decisions|systemone|images\/|videos\/|audio\/|moderations)/;
+const CLOUD_ONLY_V1 = /^\/(embeddings|rerank|search|text\/|decisions|systemone|images\/|videos\/|audio\/(?!transcriptions)|moderations)/;
 
 export function createApp(config?: Config) {
   const cfg = config ?? loadConfig();
@@ -332,6 +335,7 @@ export function createApp(config?: Config) {
   app.use('/api/agent', requireAuth, express.json(), agentRouter);
   app.use('/api/extensions', requireAuth, express.json(), extensionsRouter);
   app.use('/api/skills', requireAuth, express.json(), skillsRouter);
+  app.use('/api/memory', requireAuth, express.json(), memoryRouter);
   app.use('/api/recipes', requireAuth, express.json(), recipesRouter);
   app.use('/api/schedules', requireAuth, express.json(), schedulesRouter);
   app.use('/api/app-update', requireAuth, appUpdateRouter);
@@ -350,6 +354,8 @@ export function createApp(config?: Config) {
   // Server logs for the dashboard viewer. Dashboard-session gated like the rest
   // of /api — these lines name providers, models and key ids, so the unified
   // /v1 key must not open them.
+  app.use('/api/attachments', requireAuth, attachmentsRouter);
+  app.use('/api/voice', requireAuth, express.json(), voiceRouter);
   app.use('/api/logs', requireAuth, logsRouter);
   app.use('/api/models', requireAuth, modelsRouter);
   app.use('/api/profiles', requireAuth, profilesRouter);
@@ -399,7 +405,7 @@ export function createApp(config?: Config) {
   // while the switch says nothing may leave this machine (chat routes are filtered in routeRequest).
   app.use('/v1', (req, res, next) => {
     if (req.method === 'POST' && CLOUD_ONLY_V1.test(req.path) && getSetting('hub_route_pref') === 'local-only') {
-      res.status(403).json({ error: { message: 'Local only is on, so this cloud feature is off. Change it on the Home page to use it.', type: 'local_only' } });
+      res.status(403).json({ error: { message: 'Local only is on, so this cloud feature is off. Change it under Models > On this PC to use it.', type: 'local_only' } });
       return;
     }
     next();

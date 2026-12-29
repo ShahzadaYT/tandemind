@@ -35,7 +35,7 @@ export function LoadingModel() {
           <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><Cpu className="size-4" aria-hidden /></span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-xs font-medium">Loading {modelTitle(s.model?.name ?? 'the model')}</span>
-            <span className="block text-[11px] text-muted-foreground tabular-nums">
+            <span className="block text-xs text-muted-foreground tabular-nums">
               {!expected ? `${secs} s. The first time takes longest.` : secs <= expected ? `${secs} of about ${expected} s` : `${secs} s, almost there`}
             </span>
           </span>

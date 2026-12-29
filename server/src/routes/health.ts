@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
-import { getDb, isKeyStoreDecryptable } from '../db/index.js';
+import { getDb, getSetting, isKeyStoreDecryptable, setSetting } from '../db/index.js';
 import { checkKeyHealth, checkAllKeys, pollKeyQuota, supportsQuotaPolling, visibleHealthError } from '../services/health.js';
 import { getDegradationStatus } from '../services/degradation.js';
-import { runModelProbePass } from '../services/model-probe.js';
+import { routePref } from '../services/route-pref.js';
+import { dailyProbeOn, runModelProbePass } from '../services/model-probe.js';
 import { hasProvider, resolveProvider } from '../providers/index.js';
 import { getQuotaStateForKeys } from '../services/provider-quota.js';
 import type { Platform } from '@freellmapi/shared/types.js';
@@ -115,6 +116,17 @@ healthRouter.post('/quota/:keyId', async (req: Request, res: Response) => {
     q => q.keyId === keyId && q.source === 'quota_api',
   );
   res.json({ keyId, recorded, quotaStates: state });
+});
+
+// The daily test at start (services/model-probe.ts, runDailyProbe).
+healthRouter.get('/probe-daily', (_req: Request, res: Response) => {
+  res.json({ on: dailyProbeOn(), lastAt: Number(getSetting('model_probe_daily_at')) || null, localOnly: routePref() === 'local-only' });
+});
+healthRouter.put('/probe-daily', (req: Request, res: Response) => {
+  const on = (req.body as { on?: unknown } | undefined)?.on;
+  if (typeof on !== 'boolean') { res.status(400).json({ error: { message: 'on must be true or false' } }); return; }
+  setSetting('model_probe_daily', on ? 'on' : 'off');
+  res.json({ on });
 });
 
 // Run one proactive model-probe pass now (#1438 PR 1). The scheduled pass runs

@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Tandemind v2 — Obsidian Studio Redesign Mockup</title>
+<style>
+  :root {
+    --bg: #f8faf9;
+    --fg: #18221e;
+    --card: #ffffff;
+    --muted: #eef2f0;
+    --muted-fg: #5b6b64;
+    --border: rgba(24, 34, 30, 0.11);
+    --sidebar: #f2f5f3;
+    --primary: #0f8a62;
+    --primary-fg: #ffffff;
+    --sky: #0284c7;
+    --amber: #d97706;
+    --composer: #ffffff;
+    --shadow: 0 10px 30px rgba(0,0,0,0.08);
+  }
+  html.dark {
+    --bg: #121518;
+    --fg: #edf2f0;
+    --card: #191d22;
+    --muted: #20262c;
+    --muted-fg: #95a3ad;
+    --border: rgba(255, 255, 255, 0.09);
+    --sidebar: #0e1114;
+    --primary: #34d399;
+    --primary-fg: #0b1f18;
+    --sky: #38bdf8;
+    --amber: #fbbf24;
+    --composer: #1b2026;
+    --shadow: 0 16px 40px rgba(0,0,0,0.45);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Geist', 'Inter', system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--fg);
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  .mono { font-family: 'Geist Mono', 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+
+  /* Sidebar */
+  .sidebar {
+    width: 260px;
+    background: var(--sidebar);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    transition: width 200ms ease;
+    flex-shrink: 0;
+  }
+  .sidebar.collapsed { width: 58px; }
+  .sidebar.collapsed .hide-collapsed { display: none; }
+  .sb-top { padding: 14px 12px 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 650; letter-spacing: -0.02em; }
+  .brand-mark { width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(135deg, var(--primary), #0ea5e9); display: grid; place-items: center; color: #091310; font-weight: 800; font-size: 13px; flex-shrink: 0; }
+  .icon-btn { width: 30px; height: 30px; border-radius: 7px; display: grid; place-items: center; color: var(--muted-fg); transition: background 120ms, color 120ms; }
+  .icon-btn:hover { background: var(--muted); color: var(--fg); }
+
+  .new-chat-btn {
+    margin: 4px 12px 10px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--primary);
+    color: var(--primary-fg);
+    font-weight: 600;
+    font-size: 13px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .kbd { font-size: 10px; padding: 1px 5px; border-radius: 4px; background: rgba(0,0,0,0.18); }
+
+  .nav-list { padding: 0 8px 10px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; }
+  .nav-item { padding: 7px 10px; border-radius: 7px; display: flex; align-items: center; gap: 10px; color: var(--muted-fg); font-size: 13px; font-weight: 500; text-align: left; }
+  .nav-item.active, .nav-item:hover { background: var(--muted); color: var(--fg); }
+  .nav-item.active { font-weight: 600; }
+
+  .history { flex: 1; overflow-y: auto; padding: 10px 8px; }
+  .history-group { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted-fg); padding: 6px 10px 4px; }
+  .chat-row { padding: 7px 10px; border-radius: 7px; display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 13px; color: var(--muted-fg); cursor: pointer; }
+  .chat-row.active, .chat-row:hover { background: var(--muted); color: var(--fg); }
+  .chat-row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chat-badges { font-size: 11px; opacity: 0.8; flex-shrink: 0; }
+
+  .sb-footer { padding: 10px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+  .engine-chip {
+    padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card);
+    display: flex; align-items: center; gap: 8px; font-size: 12px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--primary); flex-shrink: 0; box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent); }
+  .engine-meta { min-width: 0; flex: 1; }
+  .engine-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .engine-sub { font-size: 11px; color: var(--muted-fg); }
+
+  /* Main Workspace */
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+  .topbar {
+    height: 52px; padding: 0 16px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    background: var(--bg);
+  }
+  .model-pill {
+    display: inline-flex; align-items: center; gap: 8px; padding: 5px 11px;
+    border-radius: 999px; border: 1px solid var(--border); background: var(--card); font-size: 12.5px; font-weight: 500;
+  }
+  .badge { font-size: 11px; padding: 1px 7px; border-radius: 999px; font-weight: 600; }
+  .badge-vision { background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary); }
+  .badge-whisper { background: color-mix(in srgb, var(--sky) 16%, transparent); color: var(--sky); }
+
+  .topbar-right { display: flex; align-items: center; gap: 8px; }
+  .pill-btn {
+    padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--card);
+    font-size: 12.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .pill-btn:hover { border-color: var(--primary); }
+  .pill-btn.primary { background: color-mix(in srgb, var(--primary) 14%, transparent); border-color: color-mix(in srgb, var(--primary) 40%, transparent); color: var(--primary); }
+
+  /* Transcript */
+  .workspace-body { flex: 1; min-height: 0; display: flex; position: relative; }
+  .chat-scroll { flex: 1; overflow-y: auto; padding: 24px 20px 180px; }
+  .chat-col { max-width: 740px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+
+  .msg-user { align-self: flex-end; max-width: 85%; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+  .msg-bubble { background: var(--muted); padding: 11px 15px; border-radius: 14px; font-size: 14.5px; line-height: 1.6; }
+  .media-strip { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+  .video-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px;
+    width: 100%; max-width: 520px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .video-header { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted-fg); }
+  .frames-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
+  .frame-thumb {
+    aspect-ratio: 16/9; border-radius: 6px; background: linear-gradient(135deg, #243b55, #141e30);
+    position: relative; overflow: hidden; border: 1px solid var(--border);
+    display: flex; align-items: flex-end; padding: 2px 4px; font-size: 9px; color: #fff;
+  }
+  .doc-chip {
+    display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px;
+    border-radius: 9px; border: 1px solid var(--border); background: var(--card); font-size: 12px;
+  }
+
+  .msg-assistant { display: flex; flex-direction: column; gap: 8px; font-size: 14.5px; line-height: 1.65; }
+  .trace-pill {
+    display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted-fg);
+    padding: 4px 10px; border-radius: 7px; background: var(--muted); width: fit-content;
+  }
+  .sources-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .source-chip { font-size: 12px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--sky); text-decoration: none; }
+  .msg-actions { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted-fg); }
+  .msg-action-btn { padding: 4px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 5px; }
+  .msg-action-btn:hover { background: var(--muted); color: var(--fg); }
+
+  /* Floating Composer */
+  .composer-dock {
+    position: absolute; bottom: 0; left: 0; right: 0;
+    padding: 12px 20px 18px;
+    background: linear-gradient(to top, var(--bg) 72%, transparent);
+    pointer-events: none;
+  }
+  .composer {
+    max-width: 740px; margin: 0 auto; pointer-events: auto;
+    background: var(--composer); border: 1px solid var(--border);
+    border-radius: 16px; box-shadow: var(--shadow); padding: 10px 12px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .staged-tray { display: flex; align-items: center; gap: 8px; overflow-x: auto; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+  .staged-item {
+    display: flex; align-items: center; gap: 7px; padding: 4px 8px; border-radius: 8px;
+    background: var(--muted); font-size: 12px; white-space: nowrap;
+  }
+  .budget-meter { margin-left: auto; font-size: 11.5px; color: var(--muted-fg); white-space: nowrap; }
+  .composer textarea {
+    width: 100%; border: none; outline: none; resize: none; background: transparent;
+    color: var(--fg); font: inherit; font-size: 14.5px; min-height: 42px;
+  }
+  .composer-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .bar-group { display: flex; align-items: center; gap: 4px; }
+  .tool-btn {
+    padding: 6px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 500;
+    color: var(--muted-fg); display: inline-flex; align-items: center; gap: 5px;
+  }
+  .tool-btn:hover { background: var(--muted); color: var(--fg); }
+  .tool-btn.active-sky { background: color-mix(in srgb, var(--sky) 16%, transparent); color: var(--sky); }
+  .send-btn {
+    padding: 6px 14px; border-radius: 9px; background: var(--primary); color: var(--primary-fg);
+    font-weight: 600; font-size: 13px; display: inline-flex; align-items: center; gap: 6px;
+  }
+
+  /* Slide-Over Inspector */
+  .inspector {
+    width: 340px; border-left: 1px solid var(--border); background: var(--card);
+    display: none; flex-direction: column; padding: 14px; gap: 14px; overflow-y: auto;
+  }
+  .inspector.open { display: flex; }
+  .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: var(--muted); padding: 3px; border-radius: 8px; }
+  .tab { padding: 5px; border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--muted-fg); text-align: center; }
+  .tab.active { background: var(--card); color: var(--fg); box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
+  .field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+  .field label { color: var(--muted-fg); font-weight: 500; }
+  .field select, .field input { padding: 7px 9px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); font: inherit; }
+
+  /* Voice Mode Modal */
+  .voice-modal {
+    position: fixed; inset: 0; background: rgba(10, 12, 14, 0.84); backdrop-filter: blur(12px);
+    display: none; flex-direction: column; align-items: center; justify-content: center; gap: 24px; z-index: 50; color: #fff;
+  }
+  .voice-modal.open { display: flex; }
+  .orb {
+    width: 132px; height: 132px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #6ee7b7, #059669 65%, #064e3b);
+    box-shadow: 0 0 60px rgba(52, 211, 153, 0.45);
+    animation: pulse 2.2s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+</style>
+</head>
+<body>
+  <aside class="sidebar" id="sidebar">
+    <div class="sb-top">
+      <div class="brand"><div class="brand-mark">T</div><span class="hide-collapsed">Tandemind</span></div>
+      <button class="icon-btn" onclick="document.getElementById('sidebar').classList.toggle('collapsed')" title="Toggle sidebar">⇄</button>
+    </div>
+    <button class="new-chat-btn"><span class="hide-collapsed">+ New Chat</span><span class="kbd hide-collapsed">Ctrl N</span></button>
+    <div class="nav-list">
+      <button class="nav-item active">💬 <span class="hide-collapsed">Chat</span></button>
+      <button class="nav-item">🤖 <span class="hide-collapsed">Agent</span></button>
+      <button class="nav-item">🧠 <span class="hide-collapsed">Models</span></button>
+      <button class="nav-item">🔌 <span class="hide-collapsed">Connect</span></button>
+      <button class="nav-item">📊 <span class="hide-collapsed">Activity</span></button>
+    </div>
+    <div class="history hide-collapsed">
+      <div class="history-group">Today</div>
+      <div class="chat-row active"><span>Clip review + PDF spec</span><span class="chat-badges">🎬 📄</span></div>
+      <div class="chat-row"><span>RTX 4080S MoE tuning</span><span class="chat-badges">🖼️</span></div>
+      <div class="history-group">Yesterday</div>
+      <div class="chat-row"><span>Voice Search: Llama.cpp DFlash</span><span class="chat-badges">🎙️ 🌐</span></div>
+      <div class="chat-row"><span>Analyze Q3_metrics.xlsx</span><span class="chat-badges">📊</span></div>
+    </div>
+    <div class="sb-footer">
+      <div class="engine-chip">
+        <span class="dot"></span>
+        <div class="engine-meta hide-collapsed">
+          <div class="engine-name mono">Qwen4 35B</div>
+          <div class="engine-sub mono">5.1 GB VRAM · 👁 Vision</div>
+        </div>
+      </div>
+      <div class="hide-collapsed" style="display:flex;justify-content:space-between;padding:0 4px;">
+        <button class="tool-btn" onclick="document.documentElement.classList.toggle('dark')">🌓 Theme</button>
+        <button class="tool-btn" onclick="toggleInspector()">⚙️ Settings</button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <div class="model-pill">
+          <span class="dot"></span>
+          <span class="mono">Auto · Qwen4 35B (Local)</span>
+          <span class="badge badge-vision">👁 Vision</span>
+          <span class="badge badge-whisper">🎙️ CPU Whisper</span>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <button class="pill-btn primary" onclick="document.getElementById('voiceModal').classList.add('open')">🎙️ Live Voice</button>
+        <button class="pill-btn" onclick="toggleInspector()">◫ Inspector</button>
+      </div>
+    </header>
+
+    <div class="workspace-body">
+      <section class="chat-scroll">
+        <div class="chat-col">
+          <div class="msg-user">
+            <div class="video-card">
+              <div class="video-header">
+                <span>🎬 <strong>demo_walkthrough.mp4</strong> · 0:42 · 8 keyframes + transcript</span>
+                <span class="mono">~2.1k tok</span>
+              </div>
+              <div class="frames-row">
+                <div class="frame-thumb mono">0:02</div>
+                <div class="frame-thumb mono">0:08</div>
+                <div class="frame-thumb mono">0:15</div>
+                <div class="frame-thumb mono">0:22</div>
+                <div class="frame-thumb mono">0:31</div>
+                <div class="frame-thumb mono">0:39</div>
+              </div>
+            </div>
+            <div class="media-strip">
+              <span class="doc-chip">📄 architecture_v2.pdf · 14 pages</span>
+              <span class="doc-chip">🖼️ ui_screenshot.png · 1536px</span>
+            </div>
+            <div class="msg-bubble">Compare the UI shown in the video frames with page 4 of the PDF and list any missing controls.</div>
+          </div>
+
+          <div class="msg-assistant">
+            <div class="trace-pill mono">▸ PC (Qwen4 35B + mmproj) · 1.4s · 🌐 3 web sources</div>
+            <div class="sources-row">
+              <a class="source-chip" href="#">llama.cpp Vision Docs ↗</a>
+              <a class="source-chip" href="#">Qwen4 Multimodal Spec ↗</a>
+            </div>
+            <div>
+              Based on the <strong>6 extracted keyframes</strong> from <code>demo_walkthrough.mp4</code> and <code>architecture_v2.pdf</code> (page 4):
+              <ul style="margin:8px 0 0 20px;">
+                <li><strong>Voice Search button</strong> is present in the PDF spec but missing from the composer bar at <code>0:15</code>.</li>
+                <li><strong>Video Frame Strip</strong> renders cleanly in the transcript, and Qwen4 received all 6 keyframes alongside the Whisper audio transcript.</li>
+              </ul>
+            </div>
+            <div class="msg-actions">
+              <button class="msg-action-btn">🔊 Read Aloud</button>
+              <button class="msg-action-btn">📋 Copy</button>
+              <button class="msg-action-btn">↻ Regenerate</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="inspector" id="inspector">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong>Inspector</strong>
+          <button class="icon-btn" onclick="toggleInspector()">✕</button>
+        </div>
+        <div class="tabs">
+          <button class="tab active">Settings</button>
+          <button class="tab">Media (3)</button>
+          <button class="tab">Artifacts</button>
+        </div>
+        <div class="field">
+          <label>Routing Mode</label>
+          <select>
+            <option>Local First (Qwen4 35B)</option>
+            <option>Local Only (Private)</option>
+            <option>Cloud First</option>
+            <option>Fusion (Multi-Model)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Speech-to-Text Engine</label>
+          <select>
+            <option>Local CPU Whisper (ggml-base.en · 0 MB VRAM)</option>
+            <option>Cloud Whisper (Auto)</option>
+            <option>Browser Web Speech API</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Temperature (0.7)</label>
+          <input type="range" min="0" max="2" step="0.1" value="0.7" />
+        </div>
+      </aside>
+    </div>
+
+    <div class="composer-dock">
+      <div class="composer">
+        <div class="staged-tray">
+          <div class="staged-item">🎬 clip.mp4 (8 frames) ✕</div>
+          <div class="staged-item">📄 notes.pdf (1.8k tok) ✕</div>
+          <div class="budget-meter mono">4.9k / 64k ctx</div>
+        </div>
+        <textarea placeholder="Message Qwen4, drop photos/videos/PDFs, or press Ctrl+Shift+V for Voice Search…"></textarea>
+        <div class="composer-bar">
+          <div class="bar-group">
+            <button class="tool-btn">📎 Attach</button>
+            <button class="tool-btn">📷 Capture</button>
+            <button class="tool-btn active-sky" onclick="this.classList.toggle('active-sky')">🌐 Web Search</button>
+          </div>
+          <div class="bar-group">
+            <button class="tool-btn" title="Dictate into prompt">🎙️ Dictate</button>
+            <button class="tool-btn" title="Speak -> Web Search -> Answer">🎙️🌐 Voice Search</button>
+            <button class="send-btn">Send ↑</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <div class="voice-modal" id="voiceModal">
+    <div class="orb"></div>
+    <div style="text-align:center;">
+      <div style="font-size:18px;font-weight:600;">Listening…</div>
+      <div style="font-size:13px;color:#9ca3af;margin-top:4px;">CPU Whisper · 0 MB VRAM · Auto-sends after 1.5s silence</div>
+    </div>
+    <button class="pill-btn" style="background:#1f2937;color:#fff;border-color:#374151;" onclick="document.getElementById('voiceModal').classList.remove('open')">End Voice Mode (Esc)</button>
+  </div>
+
+  <script>
+    function toggleInspector() {
+      document.getElementById('inspector').classList.toggle('open');
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') document.getElementById('voiceModal').classList.remove('open');
+    });
+  </script>
+</body>
+</html>

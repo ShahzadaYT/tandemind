@@ -41,7 +41,7 @@ export function RouteLine({ route }: { route: RouteInfo }) {
         {route.hops.map((h, i) => (
           <li key={i} className="flex items-center gap-1">
             {i > 0 && <ArrowRight className="size-3 text-muted-foreground" aria-hidden />}
-            <span title={h.model} className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] ${h.where === 'pc' ? 'bg-primary/10 text-primary' : 'bg-sky-500/10 text-sky-700 dark:text-sky-300'}`}>
+            <span title={h.model} className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs ${h.where === 'pc' ? 'bg-primary/10 text-primary' : 'bg-sky-500/10 text-sky-700 dark:text-sky-300'}`}>
               {h.where === 'pc' ? <Cpu className="size-3" aria-hidden /> : <Cloud className="size-3" aria-hidden />}
               <span className="font-medium">{label(h)}</span>
               {h.model && <span className="opacity-80">· {shortName(h)}</span>}
@@ -49,9 +49,9 @@ export function RouteLine({ route }: { route: RouteInfo }) {
           </li>
         ))}
       </ul>
-      {route.note && SWITCHED[route.note] && <p className="text-[11px] text-muted-foreground">{SWITCHED[route.note]}</p>}
+      {route.note && SWITCHED[route.note] && <p className="text-xs text-muted-foreground">{SWITCHED[route.note]}</p>}
       {route.note && !SWITCHED[route.note] && (
-        <p className="flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-amber-400">
+        <p className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400">
           <TriangleAlert className="size-3 shrink-0" aria-hidden />
           {route.note === 'no-local-check'
             ? <span>Not checked: no model is running on your PC. <Link to="/models/local" className="underline underline-offset-2">Load one</Link></span>

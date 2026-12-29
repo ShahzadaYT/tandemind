@@ -112,7 +112,7 @@ export function GettingStarted() {
           title={t('setup.step2Title')}
           description={t('setup.step2Desc')}
           action={
-            <Link to="/playground">
+            <Link to="/">
               <Button variant="outline" size="sm">
                 {t('setup.step2Cta')}
                 <ArrowRight data-icon="inline-end" className="size-3.5" />
@@ -172,7 +172,7 @@ function Step({
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-2 py-2.5 sm:flex-nowrap">
       <span
-        className={`flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-medium tabular-nums ${
+        className={`flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-medium tabular-nums ${
           done ? 'bg-emerald-600 text-white dark:bg-emerald-500' : 'border text-muted-foreground'
         }`}
       >

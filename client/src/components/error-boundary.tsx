@@ -40,7 +40,7 @@ function CrashScreen({ error, onRetry }: { error: Error; onRetry: () => void }) 
         <h1 className="mt-4 text-lg font-semibold">{t('errors.boundaryTitle')}</h1>
         <p className="mt-1 text-sm text-muted-foreground">{t('errors.boundaryDescription')}</p>
         {error.message && (
-          <code className="mt-3 block truncate rounded-lg bg-muted px-3 py-2 font-mono text-[11px] text-muted-foreground" title={error.message}>
+          <code className="mt-3 block truncate rounded-lg bg-muted px-3 py-2 font-mono text-xs text-muted-foreground" title={error.message}>
             {error.message}
           </code>
         )}

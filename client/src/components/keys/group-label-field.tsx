@@ -45,7 +45,7 @@ export function GroupLabelField({
         autoComplete="off"
         className={className}
       />
-      {showHint && <p className="text-[11px] text-muted-foreground">{t('keys.groupLabelHint')}</p>}
+      {showHint && <p className="text-xs text-muted-foreground">{t('keys.groupLabelHint')}</p>}
     </div>
   )
 }

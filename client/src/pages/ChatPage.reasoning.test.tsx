@@ -6,7 +6,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { I18nProvider } from '@/i18n'
 import en from '@/i18n/locales/en.json'
 import { REASONING_KEY } from '@/lib/playground-reasoning'
-import PlaygroundPage from './PlaygroundPage'
+import { MemoryRouter } from 'react-router-dom'
+import ChatPage from './ChatPage'
 
 // The outgoing /v1/chat/completions body is the contract (#2028): reasoning
 // fields only for a model the server says honors them, and nothing at all
@@ -70,13 +71,13 @@ async function renderPlayground(model: string, prefs?: unknown) {
   if (prefs !== undefined) localStorage.setItem(REASONING_KEY, JSON.stringify(prefs))
   await act(async () => root.render(
     <QueryClientProvider client={client}>
-      <I18nProvider initialLocale="en"><PlaygroundPage /></I18nProvider>
+      <I18nProvider initialLocale="en"><MemoryRouter><ChatPage /></MemoryRouter></I18nProvider>
     </QueryClientProvider>,
   ))
 }
 
 async function sendAndCaptureBody(text = 'Hello') {
-  const input = container.querySelector<HTMLTextAreaElement>('[data-testid="liquid-composer"] textarea')!
+  const input = container.querySelector<HTMLTextAreaElement>('[data-testid="composer"] textarea')!
   const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
   await act(async () => {
     setter.call(input, text)
@@ -95,7 +96,7 @@ function effortTrigger() {
   return container.querySelector<HTMLElement>('[aria-labelledby="playground-reasoning-effort-label"]')
 }
 
-describe('Playground reasoning controls', () => {
+describe('Chat reasoning controls', () => {
   it('a supported model starts on Medium and sends reasoning_effort: medium', async () => {
     await renderPlayground('gemini-2.5-flash')
     expect(effortTrigger()?.textContent).toContain(en.playground.reasoningMedium)

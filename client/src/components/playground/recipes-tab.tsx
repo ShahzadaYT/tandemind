@@ -70,7 +70,7 @@ function RecipeForm({ initial, onSave, onCancel, error, saving }: { initial: Rec
       <ChooseFolderButton current={r.folder} onPick={f => set('folder', f)} />
       <label className="block space-y-1"><span className="text-sm font-medium">Answer mode</span>
         <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={r.mode ?? ''} onChange={e => set('mode', e.target.value || undefined)}>
-          <option value="">Use the Home setting</option>
+          <option value="">Use the setting under Models</option>
           {HUB_MODES.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
         </select>
       </label>

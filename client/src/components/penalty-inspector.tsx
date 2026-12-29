@@ -144,7 +144,7 @@ export function PenaltyInspector() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground tabular-nums">
+          <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground tabular-nums">
             {t('penaltyInspector.rowCount', { count: rows.length })}
           </span>
           <ChevronDown className={`size-4 text-muted-foreground transition-transform ${collapsed ? '-rotate-90' : ''}`} />
@@ -172,15 +172,15 @@ export function PenaltyInspector() {
                 <span className="truncate text-sm font-medium">{row.displayName}</span>
                 <span className="text-xs text-muted-foreground">{row.platform}</span>
                 {!row.fallbackEnabled && (
-                  <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                  <span className="rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                     {t('penaltyInspector.offChain')}
                   </span>
                 )}
               </div>
-              <code className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">{row.modelId}</code>
+              <code className="mt-0.5 block truncate font-mono text-xs text-muted-foreground">{row.modelId}</code>
               <div className="mt-2 flex flex-wrap gap-1">
                 {row.reasons.map(reason => (
-                  <span key={reason} className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                  <span key={reason} className="rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                     {t(`penaltyInspector.reasons.${reason}`)}
                   </span>
                 ))}

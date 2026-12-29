@@ -3,6 +3,7 @@ import {
   ACTIVE_CONVERSATION_KEY,
   AUTO_TITLE_MAX,
   autoTitle,
+  groupByDay,
   fusionReply,
   requestHistory,
   readActiveConversationId,
@@ -219,5 +220,13 @@ describe('fusionReply', () => {
       { role: 'assistant', isError: true, content: 'judge failed' },
     ])
     expect(requestHistory(reply).map(m => m.content)).toEqual(['partial'])
+  })
+})
+
+describe('groupByDay', () => {
+  it('sorts chats into days by local midnight and drops empty groups', () => {
+    const now = new Date(2026, 11, 29, 0, 30)
+    const at = (d: number, h: number) => ({ updatedAt: new Date(2026, 11, d, h).getTime() })
+    expect(groupByDay([at(29, 0), at(28, 23), at(1, 9)], now).map(g => [g.label, g.rows.length])).toEqual([['Today', 1], ['Yesterday', 1], ['Older', 1]])
   })
 })

@@ -8,12 +8,17 @@ import { randomUUID } from 'node:crypto';
 import type { AgentExtensions } from './mcp-client.js';
 import { runSearch } from './search.js';
 import { projectPrompt } from './projects.js';
+import { getDb, getSetting } from '../db/index.js';
+import { MEMORY_KINDS, failuresLike, memoryBlock, recall, remember } from './memory.js';
 import { applyEdit, applyLineEdit, repoMap, searchFiles, undoRun as undoFiles, writeTracked } from './agent-files.js';
 import { loadRun, saveRun } from './agent-store.js';
 import { canProtect, protect } from './agent-sandbox.js';
 import { detectCheck, readCheckResult } from './agent-checks.js';
 import { checkpoint, restoreBetween } from './agent-checkpoint.js';
 import type { RouteInfo } from './hub-route.js';
+import { waitForCard } from './engine.js';
+import { looksPrivate } from './private-text.js';
+import { routePref } from './route-pref.js';
 import { resolveSkills, skillDir, skillsPrompt, type SkillDoc } from './skills.js';
 
 // Built-in agent: a loop that asks the hub's own /v1/chat/completions what to
@@ -201,6 +206,14 @@ const TOOL_DEFS = {
     description: 'Read another file of a skill that was given to you (id and relative path as listed in the skill).',
     parameters: { type: 'object', properties: { skill: { type: 'string' }, path: { type: 'string' } }, required: ['skill', 'path'] },
   },
+  remember: {
+    description: 'Save one short lasting fact for later tasks: how this project works, what failed and why, a rule the person gave you. Not the steps of this task, nothing secret or private.',
+    parameters: { type: 'object', properties: { text: { type: 'string', description: 'One sentence that makes sense on its own' }, kind: { type: 'string', enum: ['fact', 'lesson', 'capability', 'correction', 'preference'] } }, required: ['text'] },
+  },
+  recall: {
+    description: 'Look up what you saved in earlier tasks: facts, lessons, and what you already built.',
+    parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
+  },
   web_search: {
     description: 'Search the web. Returns titles, links and excerpts.',
     parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
@@ -244,14 +257,20 @@ function reviewRequest(run: AgentRun, answer: string): ChatMessage[] {
     { role: 'user', content: [`THE JOB:\n${run.task}`, `WHAT THE ASSISTANT DID:\n${steps.join('\n\n') || '(no tools used)'}`, ...files, `WHAT IT SAYS:\n${answer}`].join('\n\n') },
   ];
 }
+const MEMORY_TOOLS: ReadonlySet<string> = new Set(['remember', 'recall']);
+/** Memory is a help, never a reason for a job to fail. */
+const quietly = <T>(fn: () => T, otherwise: T): T => { try { return fn(); } catch { return otherwise; } };
+const memoryOn = () => quietly(() => !!getDb() && getSetting('hub_memory') !== 'off', false);
+/** This run has read things other people wrote, so what it wants to remember waits for the person's yes. */
+const metStrangers = (run: AgentRun) => run.steps.some(s => s.kind === 'tool' && !!s.tool && (WEB_TOOLS.has(s.tool) || s.tool.startsWith('ext_') || (s.tool === 'run_command' && /\b(git\s+clone|curl|wget|npm\s+i|pip\s+install)\b/i.test(String(s.args?.command ?? '')))));
 const WEB_TOOLS: ReadonlySet<string> = new Set(['web_search', 'fetch_url']);
 /** Tools whose result can contain something private from this PC. */
-const readsThisPc = (tool?: string) => !!tool && (['list_folder', 'read_file', 'search_files', 'repo_map', 'edit_file', 'edit_lines', 'run_command', 'read_skill_file'].includes(tool) || tool.startsWith('ext_'));
+const readsThisPc = (tool?: string) => !!tool && (['list_folder', 'read_file', 'search_files', 'repo_map', 'edit_file', 'edit_lines', 'run_command', 'read_skill_file', 'recall'].includes(tool) || tool.startsWith('ext_'));
 const NEEDS_APPROVAL: ReadonlySet<string> = new Set(['write_file', 'edit_file', 'edit_lines', 'run_command']);
 const needsApproval = (tool: string) => NEEDS_APPROVAL.has(tool) || tool.startsWith('ext_');
 
 export function toolList(allowWeb: boolean, hasSkills = false): ToolName[] {
-  return (Object.keys(TOOL_DEFS) as ToolName[]).filter(n => (allowWeb || !WEB_TOOLS.has(n)) && (hasSkills || n !== 'read_skill_file'));
+  return (Object.keys(TOOL_DEFS) as ToolName[]).filter(n => (allowWeb || !WEB_TOOLS.has(n)) && (hasSkills || n !== 'read_skill_file') && (memoryOn() || !MEMORY_TOOLS.has(n)));
 }
 
 function toolSchemas(allowWeb: boolean, hasSkills = false) {
@@ -434,6 +453,16 @@ async function executeTool(run: AgentRun, name: string, args: Record<string, unk
       const file = safePath(skillDir(sk.id), str('path'));
       if (!fs.statSync(file).isFile()) throw new AgentError('Not a file');
       return fs.readFileSync(file, 'utf8').slice(0, MAX_READ);
+    }
+    case 'remember': {
+      const kind = MEMORY_KINDS.find(k => k === args.kind && k !== 'built') ?? 'fact';
+      // A rule reaches every later prompt, so the person decides on those.
+      const r = remember(getDb(), { kind, text: str('text'), scope: kind === 'preference' || kind === 'correction' ? null : run.folder, source: hasReadPc(run) ? 'pc' : 'agent', propose: kind === 'correction' || metStrangers(run) });
+      return !r.saved ? r.reason! : r.memory!.status === 'active' ? 'Saved.' : 'Noted. The person will be asked before it is used.';
+    }
+    case 'recall': {
+      const found = recall(getDb(), str('query'), { scope: run.folder });
+      return found.length ? found.map(m => `- [${m.kind}] ${m.text}`).join('\n') : 'Nothing saved about that.';
     }
     case 'web_search': {
       const query = str('query').trim();
@@ -784,7 +813,8 @@ async function loop(run: AgentRun, chat: ChatFn, ctl: AbortController, openExten
     const taskContent = subtasks.length >= 2
       ? `${run.task}\n\n[Work through these ${subtasks.length} items one at a time; finish and verify one before starting the next.]`
       : run.task;
-    const messages: ChatMessage[] = [{ role: 'system', content: systemPrompt(run, exts, skills) }, ...prior, { role: 'user', content: taskContent }];
+    const notes = quietly(() => memoryBlock(getDb(), { query: run.task, scope: run.folder, cloud: !isPrivate() }), '');
+    const messages: ChatMessage[] = [{ role: 'system', content: systemPrompt(run, exts, skills) + (notes ? `\n\n${notes}` : '') }, ...prior, { role: 'user', content: taskContent }];
     if ((run.mode === 'escalate' || run.mode === 'draft-review') && !isPrivate() && cloudReady() && run.task.length >= 40) {
       try {
         const planReply = await chat([
@@ -862,6 +892,7 @@ async function loop(run: AgentRun, chat: ChatFn, ctl: AbortController, openExten
             try { step.result = clip(await executeTool(run, 'run_command', { command: cmd }, signal, step.protected === true, exts, skills, tail => { if (tail) step.result = tail; }), 12_000); step.status = 'done'; await snap(cmd.slice(0, 80)); }
             catch (e) { if (signal.aborted) throw e; step.result = `exit code none\n${e instanceof Error ? e.message : String(e)}`; step.status = 'failed'; }
             const verdict = readCheckResult(step.result);
+            if (verdict.ok && memoryOn()) quietly(() => remember(getDb(), { kind: 'built', text: `${run.task.split('\n')[0]!.slice(0, 300)} (changed ${run.changed!.slice(0, 5).join(', ')}${run.changed!.length > 5 ? ` and ${run.changed!.length - 5} more` : ''})`, scope: run.folder, evidence: `${cmd} passed`, source: 'agent' }), null);
             if (!verdict.ok && run.modelCalls < run.maxSteps) {
               messages.push({ role: 'user', content: `You said you were done, but the project's checks (${cmd}) failed:\n${wrapOutput(verdict.failing)}\nFix what is failing with your tools, then give your final answer.` });
               continue;
@@ -956,6 +987,8 @@ async function loop(run: AgentRun, chat: ChatFn, ctl: AbortController, openExten
         step.result = e instanceof Error ? e.message : String(e);
         failures++;
       }
+      const before = call.name === 'run_command' && step.status === 'failed' && memoryOn() ? quietly(() => failuresLike(getDb(), String(call.args.command ?? ''), run.folder), []) : [];
+      if (before.length) step.result += `\nYou noted about this before: ${before.join(' ')}`;
       answer(`${step.result}${calls.length > 1 ? '\n(Only your first tool call was run. Call the next one now.)' : ''}`);
       if (failures >= STUCK_AFTER && await cloudTakeover(`It tried ${failures} things in a row that did not work.`)) failures = 0;
     }
@@ -1020,6 +1053,9 @@ export function stopRun(runId: string): boolean {
 /** Chat function that calls this hub's own OpenAI-compatible endpoint. */
 export function hubChat(baseUrl: string, apiKey: string): ChatFn {
   return async (messages, tools, opts) => {
+    // Private words stay on this PC, whatever Automatic would pick. A long render is waited for here: fetch itself gives up after 5 minutes.
+    const mode = opts.mode !== 'private' && opts.mode !== 'cloud' && looksPrivate(messages) ? 'private' : opts.mode;
+    if (mode === 'private' || routePref() === 'local-only' || opts.model?.startsWith('local/')) await waitForCard(() => !!opts.signal?.aborted);
     const res = await fetch(`${baseUrl}/v1/chat/completions`, {
       method: 'POST',
       signal: opts.signal,
@@ -1027,7 +1063,7 @@ export function hubChat(baseUrl: string, apiKey: string): ChatFn {
         'content-type': 'application/json',
         authorization: `Bearer ${apiKey}`,
         'x-hub-purpose': 'agent',
-        ...(opts.mode ? { 'x-hub-mode': opts.mode } : {}),
+        ...(mode ? { 'x-hub-mode': mode } : {}),
       },
       body: JSON.stringify({ ...(opts.model && opts.model !== 'auto' ? { model: opts.model } : {}), messages, tools, tool_choice: 'auto', stream: false }),
     });

@@ -318,10 +318,10 @@ function ModelRow({ m, loaded, disabled, defaultContext, onLoad, onLoadWith }: {
         <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${loaded ? 'bg-primary text-primary-foreground' : 'bg-primary/10 text-primary'}`}><Cpu className="size-5" aria-hidden /></span>
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-sm font-semibold">{modelTitle(m.name)}</h3>
-          <p className="truncate font-mono text-[11px] text-muted-foreground" title={m.name}>{m.name}</p>
+          <p className="truncate font-mono text-xs text-muted-foreground" title={m.name}>{m.name}</p>
         </div>
       </div>
-      <ul className="mt-3 flex flex-wrap gap-1.5 text-[11px]" aria-label="Details">
+      <ul className="mt-3 flex flex-wrap gap-1.5 text-xs" aria-label="Details">
         <li className={`rounded-full px-2 py-0.5 font-medium ${fits ? 'bg-primary/10 text-primary' : partial ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400' : 'bg-destructive/10 text-destructive'}`}>{badge}</li>
         <li className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground tabular-nums">{gb(m.sizeMiB)}</li>
         <li className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground tabular-nums">up to {Math.round(m.maxContext / 1024)}k</li>
@@ -567,7 +567,7 @@ export default function LocalModels() {
           {s?.status === 'error' && <ErrorText>{s.error}</ErrorText>}
           {s?.note && s.status !== 'error' && <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">{s.note}</p>}
           {!data.engine && (
-            <ErrorText>The engine that runs models is not installed yet. <Link to="/" className="underline">Install it from Home</Link> (one click). You can already browse and download models below.</ErrorText>
+            <ErrorText>The engine that runs models is not installed yet. <Link to="/models/overview" className="underline">Install it from the overview</Link> (one click). You can already browse and download models below.</ErrorText>
           )}
 
           <div className="mt-6"><ScanModels /></div>

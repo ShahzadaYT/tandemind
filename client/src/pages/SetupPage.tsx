@@ -318,7 +318,7 @@ export default function SetupPage() {
         <section className="mt-6 rounded-lg border border-primary/60 bg-card p-4" aria-label="Next steps">
           <h2 className="text-sm font-semibold">It works. What next?</h2>
           <ul className="mt-2 grid gap-1 text-sm">
-            <li><Link className="text-primary underline-offset-4 hover:underline focus-visible:underline" to="/playground">Chat with it in the Playground</Link></li>
+            <li><Link className="text-primary underline-offset-4 hover:underline focus-visible:underline" to="/">Chat with it in the Playground</Link></li>
             <li><Link className="text-primary underline-offset-4 hover:underline focus-visible:underline" to="/keys">Add free cloud keys so cloud models can back it up</Link></li>
             <li><Link className="text-primary underline-offset-4 hover:underline focus-visible:underline" to="/connect">Connect other apps</Link></li>
           </ul>

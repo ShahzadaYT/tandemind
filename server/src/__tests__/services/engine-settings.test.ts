@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 vi.hoisted(() => { process.env.LOCALHUB_ENGINE_PORT = '31485'; });
 
 import { getDb, initDb } from '../../db/index.js';
-import { engineState, ensureLoaded, loadModel, measuredFor, normalizeSettings, planLoad, readGgufMeta, scanModels, setExtraFolders, suggestSettings, unloadModel, type GgufModel } from '../../services/engine.js';
+import { engineState, ensureLoaded, savedChoice, loadModel, measuredFor, normalizeSettings, planLoad, readGgufMeta, scanModels, setExtraFolders, suggestSettings, unloadModel, type GgufModel } from '../../services/engine.js';
 
 const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
 const u64 = (n: number) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
@@ -148,7 +148,11 @@ describe('loading with settings', () => {
     await unloadModel(getDb());
     fs.rmSync(argsLog);
     expect(await ensureLoaded(getDb(), 'moe-chat', log, 10_000)).toBe(true);
-    expect(args()[0]).toContain('--n-cpu-moe 6');
+    expect(args()[0]).toContain('-ctk q8_0');
+    expect(args()[0]).toContain('-t 4');
+    // The card has room for all of it now, so nothing waits in RAM; the person's own number is still what is remembered.
+    expect(args()[0]).not.toContain('--n-cpu-moe');
+    expect(savedChoice('moe-chat').settings?.moeCpuLayers).toBe(6);
   });
 
   it('refuses when the parts kept on the CPU need more RAM than is free', async () => {

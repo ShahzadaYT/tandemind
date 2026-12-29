@@ -64,6 +64,8 @@ import * as modelEgress from '../migrations/20261209_000002_model_egress.js';
 import * as playgroundAttachments from '../migrations/20261211_000001_playground_attachments.js';
 import * as agentRuns from '../migrations/20261216_000001_agent_runs.js';
 import * as localHubKeyPrefix from '../migrations/20261216_000002_local_hub_key_prefix.js';
+import * as attachmentsV2 from '../migrations/20261229_000001_attachments_v2.js';
+import * as memories from '../migrations/20261229_000002_memories.js';
 
 export interface MigrationModule {
   up(db: Db): void;
@@ -139,6 +141,8 @@ export const MODEL_EGRESS_FILENAME = '20261209_000002_model_egress.ts';
 export const PLAYGROUND_ATTACHMENTS_FILENAME = '20261211_000001_playground_attachments.ts';
 export const AGENT_RUNS_FILENAME = '20261216_000001_agent_runs.ts';
 export const LOCAL_HUB_KEY_PREFIX_FILENAME = '20261216_000002_local_hub_key_prefix.ts';
+export const ATTACHMENTS_V2_FILENAME = '20261229_000001_attachments_v2.ts';
+export const MEMORIES_FILENAME = '20261229_000002_memories.ts';
 
 export const DEFAULT_MIGRATIONS: readonly DefaultMigration[] = [
   { filename: LEGACY_BASELINE_FILENAME, module: legacyBaseline },
@@ -206,4 +210,6 @@ export const DEFAULT_MIGRATIONS: readonly DefaultMigration[] = [
   { filename: PLAYGROUND_ATTACHMENTS_FILENAME, module: playgroundAttachments },
   { filename: AGENT_RUNS_FILENAME, module: agentRuns },
   { filename: LOCAL_HUB_KEY_PREFIX_FILENAME, module: localHubKeyPrefix },
+  { filename: ATTACHMENTS_V2_FILENAME, module: attachmentsV2 },
+  { filename: MEMORIES_FILENAME, module: memories },
 ];

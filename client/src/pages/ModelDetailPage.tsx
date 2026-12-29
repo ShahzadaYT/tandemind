@@ -290,15 +290,15 @@ export default function ModelDetailPage() {
                 only reachable via the hover copy button in the Models table
                 (#725, #708). */}
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="inline-flex min-w-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-foreground">
+              <span className="inline-flex min-w-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-foreground">
                 <code className="min-w-0 truncate font-mono">{canonicalId}</code>
                 <CopyButton text={canonicalId} label={t('models.copyModelId')} className="size-4 shrink-0 border-0 bg-transparent" />
               </span>
-              <span className="text-[11px] rounded-full px-2 py-0.5 bg-muted text-muted-foreground">{t('models.providerCount', { count: members.length })}</span>
-              {quota && <span title={quota.title} className="text-[11px] rounded-full px-2 py-0.5 bg-muted text-muted-foreground tabular-nums">{quota.text}</span>}
+              <span className="text-xs rounded-full px-2 py-0.5 bg-muted text-muted-foreground">{t('models.providerCount', { count: members.length })}</span>
+              {quota && <span title={quota.title} className="text-xs rounded-full px-2 py-0.5 bg-muted text-muted-foreground tabular-nums">{quota.text}</span>}
               <RateLimitBadge size="md" rows={members.flatMap(m => rateUsageByModel.get(m.modelDbId) ?? [])} />
-              {vision && <span title={t('models.visionTitle')} className="text-[11px] rounded-full px-2 py-0.5 bg-cyan-600/15 text-cyan-700 dark:bg-cyan-400/15 dark:text-cyan-400">{t('models.vision')}</span>}
-              {tools && <span title={t('models.toolsTitle')} className="text-[11px] rounded-full px-2 py-0.5 bg-violet-600/15 text-violet-700 dark:bg-violet-400/15 dark:text-violet-400">{t('models.tools')}</span>}
+              {vision && <span title={t('models.visionTitle')} className="text-xs rounded-full px-2 py-0.5 bg-cyan-600/15 text-cyan-700 dark:bg-cyan-400/15 dark:text-cyan-400">{t('models.vision')}</span>}
+              {tools && <span title={t('models.toolsTitle')} className="text-xs rounded-full px-2 py-0.5 bg-violet-600/15 text-violet-700 dark:bg-violet-400/15 dark:text-violet-400">{t('models.tools')}</span>}
             </div>
 
             {/* Per-provider stats (same columns as the Models table) */}
@@ -348,7 +348,7 @@ export default function ModelDetailPage() {
                     <span className="w-28 max-w-[16rem] shrink-0 basis-auto truncate text-muted-foreground sm:w-auto sm:min-w-28" title={memberEndpointTitle(m, siblings)}>
                       {memberProviderLabel(m, siblings)}
                     </span>
-                    <code className="min-w-0 flex-1 truncate font-mono text-[11px]">{providerPinId(m, siblings)}</code>
+                    <code className="min-w-0 flex-1 truncate font-mono text-xs">{providerPinId(m, siblings)}</code>
                     <Tooltip text={t('models.copyModelName')}>
                       <CopyButton text={providerPinId(m, siblings)} label={t('models.copyModelName')} className="border-0 bg-transparent" />
                     </Tooltip>
@@ -384,7 +384,7 @@ export default function ModelDetailPage() {
                 <div className="mt-3 space-y-1.5">
                   {groupAliases.map(alias => (
                     <div key={alias} className="flex items-center gap-2 text-xs">
-                      <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">{alias}</code>
+                      <code className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{alias}</code>
                       <Button
                         type="button"
                         size="xs"
@@ -407,7 +407,7 @@ export default function ModelDetailPage() {
                 <CopyButton text={snippet} className="size-7 shrink-0" label={t('common.copy')} />
                 <span className="text-xs font-medium">{t('models.codeSnippetHeading')}</span>
               </div>
-              <pre className="overflow-x-auto px-4 py-3 text-[11px] leading-relaxed"><code className="font-mono">{snippet}</code></pre>
+              <pre className="overflow-x-auto px-4 py-3 text-xs leading-relaxed"><code className="font-mono">{snippet}</code></pre>
             </div>
           </>
         )}
@@ -506,21 +506,21 @@ function ProviderSettingsRow({
     <div className="rounded-xl border bg-background/60 p-3">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium" title={endpointTitle}>{endpointLabel}</span>
-        <code className="min-w-0 truncate rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground">{model.modelId}</code>
+        <code className="min-w-0 truncate rounded-full bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">{model.modelId}</code>
         <CopyButton text={model.modelId} label={t('models.copyModelId')} className="size-6 shrink-0" />
-        <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{sourceLabel}</span>
+        <span className="rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{sourceLabel}</span>
         {model.hasOverrides && (
-          <span className="rounded-full bg-emerald-600/15 px-1.5 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-400">
+          <span className="rounded-full bg-emerald-600/15 px-1.5 py-0.5 text-xs text-emerald-700 dark:text-emerald-400">
             {t('models.localOverride')}
           </span>
         )}
         {model.egress?.mode === 'proxy' && (
-          <span className="rounded-full px-1.5 py-0.5 text-[10px] bg-sky-100 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300">
+          <span className="rounded-full px-1.5 py-0.5 text-xs bg-sky-100 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300">
             {t('models.egressBadgeProxy')}
           </span>
         )}
         {splitAction?.kind === 'undo' && (
-          <span className="rounded-full bg-amber-600/15 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-400">
+          <span className="rounded-full bg-amber-600/15 px-1.5 py-0.5 text-xs text-amber-700 dark:text-amber-400">
             {t('models.splitBadge')}
           </span>
         )}
@@ -721,7 +721,7 @@ function ProviderSettingsRow({
             {testRoute.isPending ? t('keys.testingProxy') : t('models.egressTest')}
           </Button>
         </div>
-        <p className="mt-2 text-[11px] text-muted-foreground">
+        <p className="mt-2 text-xs text-muted-foreground">
           {routeMode === 'inherit'
             ? t('models.egressInheritNow', { route: inheritRoute })
             : routeMode === 'proxy' && !routeProxyUrl.trim()

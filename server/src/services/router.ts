@@ -1341,12 +1341,12 @@ export function applyReliabilityFloor(chain: ChainRow[]): ChainRow[] {
  * faithful reflection of the user's picked strategy, not a re-sampled draw each
  * request. Priority mode is deterministic either way.
  */
-/** Models whose latest proactive probes within 6h are all 'unavailable' (none 'working'). */
+/** Models whose latest proactive probes within a day are all 'unavailable' (none 'working'). */
 function probedUnavailableKeys(): Set<string> {
   const unavailable = new Set<string>();
   const working = new Set<string>();
   try {
-    const cutoff = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString();
+    const cutoff = new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString();
     const rows = getDb().prepare(
       `SELECT platform, model_id, endpoint_scope, status FROM model_probe_status WHERE last_probed_at >= ?`,
     ).all(cutoff) as Array<{ platform: string; model_id: string; endpoint_scope: string; status: string }>;

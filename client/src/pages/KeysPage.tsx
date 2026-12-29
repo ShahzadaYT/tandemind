@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { invalidateSearchQueries } from '@/lib/search'
 import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 import { SegmentedControl } from '@/components/ui/segmented-control'
 import { PageHeader } from '@/components/page-header'
 import type { ApiKey, Platform } from '../../../shared/types'
@@ -78,6 +79,13 @@ export default function KeysPage() {
     },
   })
 
+  const daily = useQuery({ queryKey: ['probe-daily'], queryFn: () => apiFetch<{ on: boolean; lastAt: number | null; localOnly: boolean }>('/api/health/probe-daily') })
+  const setDaily = useMutation({
+    mutationFn: (on: boolean) => apiFetch('/api/health/probe-daily', { method: 'PUT', body: JSON.stringify({ on }) }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['probe-daily'] }),
+    onError: e => toast.error((e as Error).message),
+  })
+
   const testModels = useMutation({
     mutationFn: () => apiFetch<{ outcomes: Array<{ status: string }> }>('/api/health/probe-models', {
       method: 'POST',
@@ -111,6 +119,13 @@ export default function KeysPage() {
                 <Button variant="outline" size="sm" onClick={() => testModels.mutate()} disabled={testModels.isPending}>
                   {testModels.isPending ? 'Testing models…' : 'Test models'}
                 </Button>
+                {daily.data && (
+                  <label className="flex items-center gap-2 text-sm" title="Once a day, soon after Tandemind starts. Models that do not answer are tried last until they answer again.">
+                    <Switch checked={daily.data.on} onCheckedChange={on => setDaily.mutate(on)} disabled={setDaily.isPending} />
+                    Test every morning
+                    {daily.data.on && <span className="text-xs text-muted-foreground">{daily.data.localOnly ? 'Paused: Local only is on' : daily.data.lastAt ? `Last: ${new Date(daily.data.lastAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Starts in a minute'}</span>}
+                  </label>
+                )}
               </>
             )}
             {keys.length > 0 && (

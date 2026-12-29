@@ -231,7 +231,7 @@ function LanguageCombobox() {
               >
                 <Check className={`size-4 shrink-0 ${language.code === locale ? 'opacity-100' : 'opacity-0'}`} />
                 <span className="min-w-0 flex-1 truncate">{language.name}</span>
-                <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                <span className="shrink-0 font-mono text-xs text-muted-foreground">
                   {language.code}
                 </span>
               </button>
@@ -398,7 +398,7 @@ function CompressionSection({ state }: { state: CompressionState }) {
                   <span className="truncate text-xs font-medium">{t(`settings.${engine.tKey}`)}</span>
                   <InfoHint text={t(`settings.${engine.tKey}Help`)} />
                 </div>
-                <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <span className="font-mono">{engine.id}</span>
                   <span aria-hidden="true">·</span>
                   <span>
@@ -518,9 +518,9 @@ function PreviewSection({ state }: { state: CompressionState }) {
             onChange={event => setPreviewInput(event.target.value)}
             placeholder={t('settings.compressionPreviewPlaceholder')}
             aria-label={t('settings.compressionPreview')}
-            className="min-h-32 resize-y rounded-xl border border-input bg-transparent p-3 font-mono text-[11px] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+            className="min-h-32 resize-y rounded-xl border border-input bg-transparent p-3 font-mono text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
           />
-          <pre className="max-h-52 min-h-32 overflow-auto rounded-xl border bg-muted/30 p-3 text-[11px] whitespace-pre-wrap text-muted-foreground">
+          <pre className="max-h-52 min-h-32 overflow-auto rounded-xl border bg-muted/30 p-3 text-xs whitespace-pre-wrap text-muted-foreground">
             {previewOutput}
           </pre>
         </div>
@@ -538,15 +538,15 @@ function PreviewSection({ state }: { state: CompressionState }) {
         <dl className="mt-6 grid grid-cols-3 divide-x rounded-xl border py-3 text-center">
           <div>
             <dd className="text-base font-semibold">{stats.requests}</dd>
-            <dt className="text-[10px] text-muted-foreground">{t('analytics.requests')}</dt>
+            <dt className="text-xs text-muted-foreground">{t('analytics.requests')}</dt>
           </div>
           <div>
             <dd className="text-base font-semibold">~{stats.estSavedTokens}</dd>
-            <dt className="text-[10px] text-muted-foreground">{t('settings.compressionEstimatedTokensSaved')}</dt>
+            <dt className="text-xs text-muted-foreground">{t('settings.compressionEstimatedTokensSaved')}</dt>
           </div>
           <div>
             <dd className="text-base font-semibold">{stats.savingsPercent}%</dd>
-            <dt className="text-[10px] text-muted-foreground">{t('settings.compressionStats')}</dt>
+            <dt className="text-xs text-muted-foreground">{t('settings.compressionStats')}</dt>
           </div>
         </dl>
       )}

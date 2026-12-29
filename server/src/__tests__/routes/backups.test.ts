@@ -7,6 +7,7 @@ import { createApp } from '../../app.js';
 import { initDb, getDb } from '../../db/index.js';
 import { mintDashboardToken, isGatedApiPath } from '../helpers/auth.js';
 import { createBackup, restoreBackup } from '../../services/backups.js';
+import { recall, remember } from '../../services/memory.js';
 
 let dashToken = '';
 let dataDir = '';
@@ -105,6 +106,16 @@ describe('Backups API', () => {
     expect(usage()).toEqual({ requests: 1, tokens: 15 });
     insert();
     expect(usage()).toEqual({ requests: 2, tokens: 30 });
+  });
+
+  it('brings remembered lines back, and they can be found again', () => {
+    const db = getDb();
+    remember(db, { kind: 'fact', text: 'The dubbing voice is called F5.' });
+    const full = createBackup(db);
+    db.prepare('DELETE FROM memories').run();
+    expect(recall(db, 'dubbing voice')).toEqual([]);
+    restoreBackup(db, full.id);
+    expect(recall(db, 'dubbing voice')).toMatchObject([{ text: 'The dubbing voice is called F5.' }]);
   });
 
   it('round-trips the schedule setting', async () => {

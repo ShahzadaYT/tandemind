@@ -20,7 +20,7 @@ export function ApiUsageBlock({ snippet }: { snippet: string }) {
         <CopyButton text={snippet} className="size-7 shrink-0" label={t('common.copy')} />
         <span className="text-xs font-medium">{t('models.codeSnippetHeading')}</span>
       </div>
-      <pre className="overflow-x-auto px-4 py-3 text-[11px] leading-relaxed"><code className="font-mono">{snippet}</code></pre>
+      <pre className="overflow-x-auto px-4 py-3 text-xs leading-relaxed"><code className="font-mono">{snippet}</code></pre>
     </div>
   )
 }

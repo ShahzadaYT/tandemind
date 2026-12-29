@@ -10,7 +10,7 @@ import { engineChain, freeFromDate, invalidateSearchQueries, type SearchAnalytic
 import { useSearchReadiness } from '@/hooks/use-search-readiness'
 import { SearchReadinessNotice } from './search-readiness-notice'
 
-const pill = 'text-[10px] rounded-full px-1.5 py-0.5 bg-muted text-muted-foreground'
+const pill = 'text-xs rounded-full px-1.5 py-0.5 bg-muted text-muted-foreground'
 
 // One engine from the catalog's `searchEngines` section. Its position in the
 // failover order is shown as a number; the first enabled engine is the
@@ -52,7 +52,7 @@ function SearchEngineCard({
           </span>
         )}
         {freeFrom && (
-          <span className="text-[10px] rounded-full px-1.5 py-0.5 bg-amber-600/15 text-amber-700 dark:bg-amber-400/15 dark:text-amber-400">
+          <span className="text-xs rounded-full px-1.5 py-0.5 bg-amber-600/15 text-amber-700 dark:bg-amber-400/15 dark:text-amber-400">
             {t('search.premiumBadge', {
               date: freeFrom.toLocaleDateString(locale, { day: 'numeric', month: 'short' }),
             })}
@@ -85,12 +85,12 @@ function SearchEngineCard({
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium">{e.displayName}</span>
             {e.keyCount === 0 && (
-              <span className="text-[10px] rounded-full px-1.5 py-0.5 bg-amber-600/15 text-amber-700 dark:bg-amber-400/15 dark:text-amber-400">
+              <span className="text-xs rounded-full px-1.5 py-0.5 bg-amber-600/15 text-amber-700 dark:bg-amber-400/15 dark:text-amber-400">
                 {t('models.noKey')}
               </span>
             )}
           </div>
-          <div className="truncate text-[11px] text-muted-foreground">
+          <div className="truncate text-xs text-muted-foreground">
             {[e.platform, e.quotaLabel].filter(Boolean).join(' · ')}
           </div>
         </div>
@@ -150,7 +150,7 @@ export function SearchEnginesView() {
       <div className="space-y-4">
         <p className="text-xs text-muted-foreground">
           {t('search.endpointHint')}{' '}
-          <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">POST /v1/search</code>{' '}
+          <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">POST /v1/search</code>{' '}
           {t('search.agentsHint')}
         </p>
 

@@ -123,7 +123,7 @@ export function ModelSelectDialog({
               {model.sizeLabel && (
                 <span
                   title={t('models.sizeLabel')}
-                  className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                  className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
                 >
                   {model.sizeLabel}
                 </span>
@@ -131,7 +131,7 @@ export function ModelSelectDialog({
               {model.contextWindow !== null && model.contextWindow > 0 && (
                 <span
                   title={t('models.ctxTitle')}
-                  className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground tabular-nums"
+                  className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground tabular-nums"
                 >
                   {t('models.ctxBadge', { size: formatContext(model.contextWindow) })}
                 </span>
@@ -140,7 +140,7 @@ export function ModelSelectDialog({
           ))}
         </div>
 
-        <p className="mt-3 text-[11px] text-muted-foreground">
+        <p className="mt-3 text-xs text-muted-foreground">
           {allSelected ? t('keys.modelPicker.allNote') : t('keys.modelPicker.subsetNote')}
         </p>
 

@@ -58,7 +58,7 @@ export function AddEndpointKeyDialog({
       <DialogPopup maxWidth="max-w-md">
         <DialogTitle>{t('keys.addKey')}</DialogTitle>
         <p className="mt-1 text-xs text-muted-foreground">{t('keys.endpointKeysShareModels')}</p>
-        <code className="mt-2 block truncate font-mono text-[11px] text-muted-foreground" title={baseUrl}>
+        <code className="mt-2 block truncate font-mono text-xs text-muted-foreground" title={baseUrl}>
           {baseUrl}
         </code>
 

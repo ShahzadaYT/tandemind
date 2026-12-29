@@ -10,6 +10,7 @@ import { connectLocalBackend, LocalLaneError } from './local-lane.js';
 import { hubDataDir, installedEngine } from './engine-install.js';
 import { noteSwitch } from './hub-route.js';
 import { routePref, type RoutePref } from './route-pref.js';
+import { looksPrivate } from './private-text.js';
 import { clearCooldownsForKey } from './ratelimit.js';
 
 // Tandemind built-in engine: run a GGUF model with llama.cpp's llama-server as a
@@ -43,10 +44,12 @@ export interface EngineState {
   lastUsed?: number;
   /** Minutes of no use before the model is unloaded; 0 = never. */
   idleMinutes?: number;
-  model?: { id: string; name: string; path: string };
+  model?: { id: string; name: string; path: string; hasVision?: boolean };
   gpuLayers?: number;
   totalLayers?: number;
   context?: number;
+  /** Graphics memory the loaded model takes. */
+  vramMiB?: number;
   error?: string;
   /** While loading: when it started, and how long this model took last time, for a progress bar. */
   startedAt?: number;
@@ -489,6 +492,8 @@ let state: EngineState = { status: 'idle' };
 let generation = 0;
 /** GPU memory the running model holds, so a swap can count it as reclaimable. */
 let usedMiB = 0;
+/** RAM it holds for the parts kept there (planned, not measured): a swap frees that too. */
+let usedRamMiB = 0;
 /** When the last load failed: a request that names that model gets the same error for a minute instead of another start. */
 let errorAt = 0;
 
@@ -507,6 +512,29 @@ let inflight = 0;
 /** The user pressed Unload: do not bring the model back for the next request. */
 let pausedByUser = false;
 let warmFailedAt = 0;
+/** Another program (a video render) has the graphics card until then. Private requests wait for it, Automatic uses the cloud. */
+let lentUntil = 0;
+export const cardLent = () => Date.now() < lentUntil;
+/** Browsers and fetch give up on a silent request after 5 minutes: answer with a reason before that. */
+export const LENT_WAIT_MS = 280_000;
+/** Lend the card for `seconds` (call again to extend, 0 gives it back). A running answer is finished first. Nothing is loaded afterwards until someone asks. */
+export async function lendCard(db: Db, seconds: number): Promise<void> {
+  lentUntil = seconds > 0 ? Date.now() + seconds * 1000 : 0;
+  if (seconds <= 0 || state.status === 'idle') return;
+  await serial(async () => {
+    await drain(DRAIN_MS);
+    if (cardLent()) await stopEngine(db);
+  });
+}
+/** Wait until the card is back. False when it took too long or the caller left. */
+export async function waitForCard(gone: () => boolean = () => false, maxMs = Infinity): Promise<boolean> {
+  const until = Date.now() + maxMs;
+  while (cardLent()) {
+    if (gone() || Date.now() > until) return false;
+    await sleep(250);
+  }
+  return !gone();
+}
 export const WARM_WAIT_MS = 45_000;
 /** Automatic, with cloud models available: how long a request waits for a loading model before the cloud answers instead. */
 export const AUTO_WAIT_MS = 4_000;
@@ -569,12 +597,13 @@ export function recommendSettings(model: GgufModel, purpose: 'chat' | 'agent', f
       }
     }
   }
-  // A mixture-of-experts model can park experts in RAM and keep a long context. 40k is what tested best for Qwen4 on a 16 GB card.
+  // A mixture-of-experts model can park experts in RAM and keep a long context. 64k with an 8-bit cache is what tested best for Qwen4 35B on a 16 GB card.
   if (model.moe) {
-    const long = Math.min(40960, model.maxContext);
-    const parked = suggestSettings(model, long, freeMiB, freeRamMiB());
-    if (parked.context === long && parked.settings.moeCpuLayers && parked.ramOk) {
-      return { context: long, settings: parked.settings, allowPartial: true, fits: false, why: `${k(long)} context, ${what}. It is bigger than your graphics memory, so some of its experts run from RAM.` };
+    const ram = freeRamMiB() + usedRamMiB;
+    for (const context of [65536, 40960, 16384].map(c => Math.min(c, model.maxContext))) {
+      const settings: RunSettings = { kv: 'q8_0', moeCpuLayers: model.layers, ...(engineHasMoeCache() ? { moeCacheMiB: 2000 } : {}) };
+      const plan = planModel(model, context, freeMiB, fitCard(model, { context, settings }, freeMiB).settings);
+      if (plan.fits && plan.ramMiB <= ram * 0.9) return { context, settings, allowPartial: true, fits: false, why: `${k(context)} context, ${what}. It is bigger than your graphics memory, so about ${(plan.ramMiB / 1024).toFixed(0)} GB of it stays in RAM. Tandemind puts as much as fits on the card each time it loads.` };
     }
   }
   const context = wanted.at(-2) ?? wanted[0]!;
@@ -629,15 +658,35 @@ export async function ensureLoaded(db: Db, modelId: string, logFile = defaultLog
 }
 
 /** How to load a model nobody has configured: the way the person last ran it, else what is recommended for this PC, so picking a big model just works. */
-async function choiceFor(model: GgufModel, purpose: 'chat' | 'agent'): Promise<{ context?: number; settings?: RunSettings; allowPartial?: boolean; cpu?: boolean; auto?: boolean }> {
+type Choice = { context?: number; settings?: RunSettings; allowPartial?: boolean; cpu?: boolean; auto?: boolean; ceiling?: RunSettings };
+/** Card memory left alone when layers move there: the desktop and a browser need some too. */
+const CARD_SPARE_MIB = 700;
+/**
+ * The person's settings, with as many experts on the graphics card as fit right now, for this load only.
+ * Their number of layers in RAM is the most it may use. Qwen4 35B at 64k on an RTX 4080 SUPER: 41 layers in
+ * RAM took 13 GB of it and left 0.6 GB free; 24 layers took 8.4 GB and was 25% faster. The expert cache
+ * stays: without it the same model wrote 6 tokens a second instead of about 100.
+ */
+export function fitCard(model: GgufModel, saved: Choice, freeMiB: number): Choice {
+  const parked = Math.min(saved.settings?.moeCpuLayers ?? 0, model.layers);
+  let best = saved;
+  for (let n = parked - 1; n >= 0; n--) {
+    const settings = normalizeSettings({ ...saved.settings, moeCpuLayers: n });
+    if (!planModel(model, saved.context ?? 8192, freeMiB - CARD_SPARE_MIB, settings).fits) break; // fewer only need more of the card
+    best = { ...saved, settings, ceiling: saved.settings };
+  }
+  return best;
+}
+
+async function choiceFor(model: GgufModel, purpose: 'chat' | 'agent'): Promise<Choice> {
   const saved = savedChoice(model.id);
   // 8k with no settings is what older versions saved by themselves, so it does not count as a choice.
   const chosen = !saved.auto && (saved.cpu || (!!saved.context && saved.context !== 8192) || Object.keys(saved.settings ?? {}).length > 0);
-  if (chosen) return saved;
   const gpu = await readGpu();
+  if (chosen) return gpu ? fitCard(model, saved, gpu.freeMiB + usedMiB) : saved;
   if (!gpu) return saved;
   const rec = recommendSettings(model, purpose, gpu.freeMiB + usedMiB);
-  return { context: rec.context, settings: rec.settings, allowPartial: rec.allowPartial, auto: true };
+  return fitCard(model, { context: rec.context, settings: rec.settings, allowPartial: rec.allowPartial, auto: true }, gpu.freeMiB + usedMiB);
 }
 
 /** Names the hub may route to whatever local model is running. */
@@ -653,11 +702,23 @@ export async function useLocalModel(db: Db, res: { once(event: 'close', fn: () =
   const auto = !name || MAY_USE_LOCAL.test(name);
   const id = auto ? undefined : name.replace(/^local\//, '').replace(/:latest$/, '');
   const purpose = (res as { req?: { headers?: Record<string, unknown> } }).req?.headers?.['x-hub-purpose'] === 'agent' ? 'agent' as const : 'chat' as const;
-  const local = id !== undefined && await ensureLoaded(db, id, undefined, undefined, purpose);
   const pref = routePref();
+  const stayLocal = keepLocal(res, pref);
+  // Said at once: waiting for the card would not make the cloud allowed.
+  const asked = (res as { req?: { headers?: Record<string, unknown>; body?: { hub_mode?: unknown } } }).req;
+  if (pref === 'local-only' && (asked?.headers?.['x-hub-mode'] ?? asked?.body?.hub_mode) === 'cloud') throw new LocalLaneError('Local only is on, so cloud models are off. Change it under Models > On this PC to use them.', 400);
+  if (cardLent()) {
+    if (id !== undefined || stayLocal) {
+      if (!await waitForCard(() => !!res.destroyed, LENT_WAIT_MS)) throw new LocalLaneError('A video is still rendering on your graphics card. Your model comes back when it is done: send this again then.', 503);
+    } else {
+      noteSwitch(res, 'pc-busy');
+      return name;
+    }
+  }
+  const local = id !== undefined && await ensureLoaded(db, id, undefined, undefined, purpose);
   if (!local) {
-    if (auto) await warmLocal(db, pref, purpose, res);
-    else if (pref === 'local-only') throw new LocalLaneError('Local only is on, so cloud models are off. Change it on the Home page to use them.', 400);
+    if (auto) await warmLocal(db, pref, purpose, res, stayLocal);
+    else if (pref === 'local-only') throw new LocalLaneError('Local only is on, so cloud models are off. Change it under Models > On this PC to use them.', 400);
     if (pref === 'local-only' && state.status !== 'ready') throw new LocalLaneError('Local only is on, but no local model is running. Load one under Models.', 503);
   }
   if (state.status !== 'ready' || !(local || auto) || res.destroyed) return local ? id : name;
@@ -674,16 +735,23 @@ export async function useLocalModel(db: Db, res: { once(event: 'close', fn: () =
   return local ? id : name;
 }
 
+/** Whether this request may not go to a cloud model. Automatic decides by the words, unless the request names its mode. */
+function keepLocal(res: object, pref: RoutePref): boolean {
+  const req = (res as { req?: { headers?: Record<string, unknown>; body?: { hub_mode?: unknown; messages?: unknown } } }).req;
+  if (req?.headers && req.headers['x-hub-mode'] === undefined && req.body?.hub_mode === undefined && looksPrivate(req.body?.messages)) req.headers['x-hub-mode'] = 'private';
+  return pref === 'local-only' || (req?.headers?.['x-hub-mode'] ?? req?.body?.hub_mode) === 'private';
+}
+
 /** A request that names no model: bring the last model back when the engine is idle (not when you unloaded it yourself). */
-async function warmLocal(db: Db, pref: RoutePref, purpose: 'chat' | 'agent', res: object): Promise<void> {
+async function warmLocal(db: Db, pref: RoutePref, purpose: 'chat' | 'agent', res: object, stayLocal = pref === 'local-only'): Promise<void> {
   // Cloud first leaves the GPU alone, unless the local model is the checker of the cloud's answer.
-  if ((pref === 'cloud-first' && getSetting('hub_default_mode') !== 'cloud-review') || pausedByUser || (state.status === 'ready' && purpose !== 'agent')) return;
+  if ((pref === 'cloud-first' && !stayLocal && getSetting('hub_default_mode') !== 'cloud-review') || pausedByUser || (state.status === 'ready' && purpose !== 'agent')) return;
   const id = getSetting('hub_last_model');
   if (!id) return;
-  if (state.status === 'error' && pref !== 'local-only' && Date.now() - warmFailedAt < 60_000) { noteSwitch(res, 'pc-busy'); return; } // do not retry a failing load on every request
+  if (state.status === 'error' && !stayLocal && Date.now() - warmFailedAt < 60_000) { noteSwitch(res, 'pc-busy'); return; } // do not retry a failing load on every request
   // Plain Automatic can answer from the cloud while the model loads. A request that asked for a mode waits as before.
   const req = (res as { req?: { headers?: Record<string, unknown> } }).req;
-  let wait = pref === 'local-only' ? 300_000 : WARM_WAIT_MS;
+  let wait = stayLocal ? 300_000 : WARM_WAIT_MS;
   if (pref === 'local-first' && !req?.headers?.['x-hub-mode'] && !getSetting('hub_default_mode')) {
     const { reviewCandidates } = await import('./hub-modes.js');
     if (reviewCandidates(db).length > 0) wait = AUTO_WAIT_MS;
@@ -693,7 +761,7 @@ async function warmLocal(db: Db, pref: RoutePref, purpose: 'chat' | 'agent', res
   } catch (err) {
     noteSwitch(res, engineState().status === 'loading' ? 'pc-loading' : 'pc-busy');
     warmFailedAt = Date.now();
-    if (pref === 'local-only') throw err; // the cloud may not answer in this mode
+    if (stayLocal) throw err; // the cloud may not answer in this mode
   } // otherwise the request goes on to the cloud while the model keeps loading
 }
 
@@ -747,6 +815,7 @@ async function stopEngine(db: Db): Promise<void> {
   db.prepare("UPDATE models SET enabled = 0 WHERE platform = 'custom' AND key_id IN (SELECT id FROM api_keys WHERE base_url = ?)").run(baseUrl());
   db.prepare('UPDATE api_keys SET enabled = 0 WHERE base_url = ?').run(baseUrl());
   usedMiB = 0;
+  usedRamMiB = 0;
   state = { status: 'idle' };
 }
 
@@ -808,7 +877,7 @@ function engineKey(): string {
 
 export interface LoadRequest {
   /** loaded with settings Tandemind picked, not the person */
-  auto?: boolean; path: string; context?: number; allowPartial?: boolean; cpu?: boolean; retried?: boolean; crashes?: number; settings?: RunSettings }
+  /** What the person chose, when these settings are that choice fitted to the card of this moment: this is what is remembered. */ ceiling?: RunSettings; auto?: boolean; path: string; context?: number; allowPartial?: boolean; cpu?: boolean; retried?: boolean; crashes?: number; settings?: RunSettings }
 
 /**
  * Validates and starts the engine; returns once it is spawned. Poll engineState() for
@@ -876,10 +945,15 @@ export async function loadModel(db: Db, req: LoadRequest, logFile: string, ready
  * (newest click wins), and started again if this one is refused.
  */
 export async function switchTo(db: Db, req: LoadRequest, logFile: string): Promise<EngineState> {
+  lentUntil = 0;
   // A plain Load click names no settings: it gets the same ones as loading by itself.
   if (req.context === undefined && req.settings === undefined && !req.cpu) {
     const model = scanModels(modelFolders()).find(m => m.path === req.path);
     if (model) req = { ...req, ...(await choiceFor(model, 'chat')) };
+  } else if (!req.cpu) { // chosen settings are fitted to the card too: their layers in RAM are the most it may use
+    const model = scanModels(modelFolders()).find(m => m.path === req.path);
+    const gpu = model?.moe ? await readGpu() : null;
+    if (model && gpu) req = { ...req, ...fitCard(model, { context: req.context, settings: req.settings ?? savedChoice(model.id).settings }, gpu.freeMiB + usedMiB) };
   }
   const previous = state.status === 'loading' && state.model?.path !== req.path ? startedWith : null;
   if (!previous) return loadModel(db, req, logFile);
@@ -895,7 +969,7 @@ export async function switchTo(db: Db, req: LoadRequest, logFile: string): Promi
 /** Parts kept on the CPU need RAM: refuse with a number instead of letting the machine swap. */
 function checkRam(needMiB: number): void {
   if (needMiB <= 0) return;
-  const free = Number(process.env.LOCALHUB_RAM_FREE_MIB) > 0 ? Number(process.env.LOCALHUB_RAM_FREE_MIB) : Math.round(os.freemem() / 1048576);
+  const free = freeRamMiB() + usedRamMiB;
   if (needMiB > free * 0.95) throw new LocalLaneError(`the parts kept on the CPU need about ${needMiB} MiB of RAM and ${free} MiB is free. Close other programs, or keep fewer layers on the CPU.`, 409);
 }
 export const freeRamMiB = () => (Number(process.env.LOCALHUB_RAM_FREE_MIB) > 0 ? Number(process.env.LOCALHUB_RAM_FREE_MIB) : Math.round(os.freemem() / 1048576));
@@ -958,7 +1032,7 @@ function start(db: Db, engine: string, model: GgufModel, req: LoadRequest, conte
   child = proc;
   if (proc.pid) setSetting('hub_engine_pid', JSON.stringify({ pid: proc.pid, image: path.basename(script ? process.execPath : engine) }));
   const mine = generation;
-  const info = { model: { id: model.id, name: model.name, path: model.path }, gpuLayers, totalLayers: model.layers + 1, context, ...(note ? { note } : {}) };
+  const info = { model: { id: model.id, name: model.name, path: model.path, hasVision: !!model.mmproj }, gpuLayers, totalLayers: model.layers + 1, context, ...(note ? { note } : {}) };
   const startedAt = Date.now();
   const expectedMs = loadTimes()[model.id];
   state = { status: 'loading', ...info, startedAt, ...(expectedMs ? { expectedMs } : {}) };
@@ -1016,16 +1090,17 @@ function start(db: Db, engine: string, model: GgufModel, req: LoadRequest, conte
           try { await smokeTest(model.id); } catch (err) { return fail((err as Error).message); }
           if (mine !== generation || proc.exitCode !== null) return;
           // A new server starts clean: the dead one's failures must not keep it benched.
-          clearCooldownsForKey((await connectLocalBackend(db, { baseUrl: baseUrl(), apiKey: engineKey(), models: [model.id] })).keyId);
+          clearCooldownsForKey((await connectLocalBackend(db, { baseUrl: baseUrl(), apiKey: engineKey(), models: [model.id], visionModels: model.mmproj ? [model.id] : [] })).keyId);
           const after = gpu && await readGpu();
           if (mine === generation) {
             // Measured when possible, else the estimate without the safety margin.
             const measured = gpu && after && gpu.freeMiB > after.freeMiB ? gpu.freeMiB - after.freeMiB : undefined;
             usedMiB = measured ?? (gpu ? Math.round((planModel(model, context, gpu.freeMiB, s).neededMiB - MARGIN_MIB) * (gpuLayers / (model.layers + 1))) : 0);
+            usedRamMiB = gpu ? planModel(model, context, gpu.freeMiB, s).ramMiB : 0;
             if (measured && gpuLayers === model.layers + 1) saveMeasured(model.path, context, measured, s);
-            state = { status: 'ready', ...info };
+            state = { status: 'ready', ...info, vramMiB: usedMiB };
             touchEngine();
-            saveChoice(model.id, { context, allowPartial: req.allowPartial, cpu: req.cpu, settings: s, ...(req.auto ? { auto: true } : {}) });
+            saveChoice(model.id, { context, allowPartial: req.allowPartial, cpu: req.cpu, settings: req.ceiling ?? s, ...(req.auto ? { auto: true } : {}) });
             setSetting('hub_last_model', model.id);
             setSetting('hub_load_times', JSON.stringify({ ...loadTimes(), [model.id]: Date.now() - startedAt }));
           }

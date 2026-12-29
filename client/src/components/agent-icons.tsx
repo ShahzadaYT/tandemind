@@ -408,7 +408,7 @@ export function AgentIcon({
         ? <Mark className="size-5" scale={brand.scale}>{brand.art}</Mark>
         : (
             <span
-              className="font-mono text-[11px] font-semibold"
+              className="font-mono text-xs font-semibold"
               style={{ color: 'var(--mk, currentColor)' }}
             >
               {lettermark(name)}

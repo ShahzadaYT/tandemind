@@ -69,7 +69,7 @@ export function importSkill(folder: string): SkillInfo {
   const parsed = parseSkillMd(fs.readFileSync(md, 'utf8'), path.basename(src));
   if (!parsed.body) throw new SkillError('SKILL.md is empty');
   const list = readIndex();
-  let id = slug(parsed.name);
+  const id = slug(parsed.name);
   if (list.some(s => s.id === id)) throw new SkillError(`A skill called "${parsed.name}" is already added. Delete it first to replace it.`);
   const dst = skillDir(id);
   const tally = { files: 0, bytes: 0 };

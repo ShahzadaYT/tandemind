@@ -13,7 +13,7 @@ const localeDir = path.join(here, '../i18n/locales')
 const source = readFileSync(path.join(here, 'chain-manager.tsx'), 'utf8')
 const fallbackPage = readFileSync(path.join(here, '../pages/FallbackPage.tsx'), 'utf8')
 const app = readFileSync(path.join(here, '../App.tsx'), 'utf8')
-const playground = readFileSync(path.join(here, '../pages/PlaygroundPage.tsx'), 'utf8')
+const playground = readFileSync(path.join(here, '../hooks/use-chat-models.ts'), 'utf8')
 
 function locale(name: string): Record<string, unknown> {
   return JSON.parse(readFileSync(path.join(localeDir, `${name}.json`), 'utf8'))
@@ -111,6 +111,6 @@ describe('chains reach the rest of the dashboard (#1021)', () => {
     expect(playground).toContain('...chainOptions,')
     // A chain is server-picked like plain auto, so the "can't see images" hint
     // must not fire on one.
-    expect(playground).toContain("!selectedModel.startsWith('auto:')")
+    expect(playground).toContain("selected.startsWith('auto:')")
   })
 })

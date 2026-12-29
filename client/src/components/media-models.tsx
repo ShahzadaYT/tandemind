@@ -84,14 +84,14 @@ function MediaGroupCard({
       <div className="mb-3 flex items-center gap-2 flex-wrap">
         <Link to={`${detailBase}/${g.slug}`} className="text-sm font-medium hover:underline">{g.label}</Link>
         {g.members.length > 1 ? (
-          <span className="text-[10px] rounded-full px-1.5 py-0.5 bg-muted text-muted-foreground">
+          <span className="text-xs rounded-full px-1.5 py-0.5 bg-muted text-muted-foreground">
             {t('models.providerCount', { count: g.members.length })}
           </span>
         ) : (
           <span className="text-xs text-muted-foreground">{g.members[0].platform}</span>
         )}
         {quota && (
-          <span className="text-[10px] rounded-full px-1.5 py-0.5 bg-muted text-muted-foreground tabular-nums">{quota}</span>
+          <span className="text-xs rounded-full px-1.5 py-0.5 bg-muted text-muted-foreground tabular-nums">{quota}</span>
         )}
       </div>
 
@@ -102,12 +102,12 @@ function MediaGroupCard({
               <div className="flex items-center gap-2">
                 <span className="text-sm font-medium">{m.platform}</span>
                 {m.keyCount === 0 && (
-                  <span className="text-[10px] rounded-full px-1.5 py-0.5 bg-amber-600/15 text-amber-700 dark:bg-amber-400/15 dark:text-amber-400">
+                  <span className="text-xs rounded-full px-1.5 py-0.5 bg-amber-600/15 text-amber-700 dark:bg-amber-400/15 dark:text-amber-400">
                     {t('models.noKey')}
                   </span>
                 )}
               </div>
-              <div className="truncate font-mono text-[11px] text-muted-foreground">{m.modelId}</div>
+              <div className="truncate font-mono text-xs text-muted-foreground">{m.modelId}</div>
             </div>
             <Switch
               checked={m.enabled}
@@ -207,7 +207,7 @@ export function MediaModelsView({ modality }: { modality: 'image' | 'video' | 'a
       <div className="space-y-4">
         {modality === 'audio' && <h2 className="text-sm font-medium">{t('models.ttsHeading')}</h2>}
         <p className="text-xs text-muted-foreground">
-          {t('models.mediaHint')} <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">{endpoint}</code>
+          {t('models.mediaHint')} <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{endpoint}</code>
         </p>
 
         {usage && usage.models.length > 0 && (
@@ -246,7 +246,7 @@ export function MediaModelsView({ modality }: { modality: 'image' | 'video' | 'a
         <div className="mt-10 space-y-4">
           <h2 className="text-sm font-medium">{t('models.sttHeading')}</h2>
           <p className="text-xs text-muted-foreground">
-            {t('models.sttHint')} <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">/v1/audio/transcriptions</code>
+            {t('models.sttHint')} <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">/v1/audio/transcriptions</code>
           </p>
 
           {sttUsage && sttUsage.models.length > 0 && (

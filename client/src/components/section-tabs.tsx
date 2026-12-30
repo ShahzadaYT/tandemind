@@ -3,9 +3,9 @@ import { TabNav } from '@/components/tab-nav'
 // The sidebar has five places; where a place has more than one screen, the screens are tabs.
 export const ModelsTabs = () => (
   <TabNav label="Models" tabs={[
-    { to: '/models/local', label: 'On this PC' },
+    { to: '/models/local', label: 'This PC' },
     { to: '/models/cloud', label: 'Cloud keys' },
-    { to: '/models/chat', label: 'Cloud order' },
+    { to: '/models/chat', label: 'Answer order' },
     { to: '/models/overview', label: 'Overview' },
   ]} />
 )

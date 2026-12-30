@@ -31,6 +31,7 @@ import {
 } from '../services/oidc.js';
 import { setupCodeMatches, clearSetupCode } from '../lib/setup-code.js';
 import os from 'node:os';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { isHomeAddress, isLoopbackRequest, isTrustedDevice } from '../lib/loopback.js';
 import { isLocalDockerSetupRequest } from '../lib/docker-local.js';
 import { generateResetCode, resetCodeMatches, clearResetCode } from '../lib/reset-code.js';
@@ -190,6 +191,18 @@ export function desktopSignInAllowed(req: Request): boolean {
   return !isCrossSite(req);
 }
 
+/** A device at home shows the code from the QR once, unless the owner lets every device in. */
+const needsHomeCode = (req: Request): boolean => Boolean(process.env.TANDEMIND_HOME_CODE) && !isLoopbackRemote(req);
+function homeCodeMatches(given: unknown): boolean {
+  const hash = (s: string) => createHash('sha256').update(s).digest();
+  return typeof given === 'string' && timingSafeEqual(hash(given), hash(process.env.TANDEMIND_HOME_CODE ?? ''));
+}
+/** The name that keeps working when the router gives this PC another address. */
+export const homeName = (): string | null => {
+  const name = os.hostname().toLowerCase();
+  return /^[a-z0-9-]+$/.test(name) ? `${name}.local` : null;
+};
+
 function parseCookie(cookieHeader: string | undefined, name: string): string | undefined {
   if (!cookieHeader) return undefined;
   for (const part of cookieHeader.split(';')) {
@@ -230,6 +243,7 @@ authRouter.get('/status', (req: Request, res: Response) => {
     authenticated: !!session,
     email: session?.email ?? null,
     desktop: desktopSignInAllowed(req),
+    ...(desktopSignInAllowed(req) && !isLoopbackRemote(req) ? { needsHomeCode: needsHomeCode(req), homeName: homeName() } : {}),
     ...(session ? {
       authSource: session.authSource,
       hasLocalPassword: session.hasLocalPassword,
@@ -344,6 +358,10 @@ authRouter.post('/oidc/exchange', (req: Request, res: Response) => {
 authRouter.post('/desktop-session', (req: Request, res: Response) => {
   if (!desktopSignInAllowed(req)) {
     res.status(403).json({ error: { message: 'Desktop sign-in is only available on this computer.', type: 'desktop_signin_forbidden' } });
+    return;
+  }
+  if (needsHomeCode(req) && !homeCodeMatches(req.body?.code)) {
+    res.status(403).json({ error: { message: 'Scan the QR code in Tandemind on the PC to use it here.', type: 'home_code_required' } });
     return;
   }
   res.json({ token: desktopSessionToken() });

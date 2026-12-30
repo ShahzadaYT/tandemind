@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { isEmail } from '@/lib/validate'
 import { useI18n } from '@/i18n'
 import { toast } from '@/lib/toast'
+import { homeCode, moveToName } from '@/lib/home-link'
 
 // Matches the server rule (routes/auth.ts zod schema).
 const PASSWORD_MIN = 8
@@ -36,7 +37,7 @@ function desktopSessionBridge(): (() => Promise<string>) | null {
 // does so for a request from this computer, and says so through `desktop` on
 // /api/auth/status; web and Docker installs never set it and keep their login.
 async function browserDesktopSession(): Promise<string> {
-  const res = await apiFetch<{ token: string }>('/api/auth/desktop-session', { method: 'POST' })
+  const res = await apiFetch<{ token: string }>('/api/auth/desktop-session', { method: 'POST', body: JSON.stringify({ code: homeCode() ?? '' }) })
   return res.token
 }
 
@@ -53,6 +54,9 @@ export interface AuthStatus {
   authenticated: boolean
   email: string | null
   desktop?: boolean
+  /** On another device at home: it must have scanned the QR code once. */
+  needsHomeCode?: boolean
+  homeName?: string | null
   authSource?: 'password' | 'oidc' | 'desktop'
   hasLocalPassword?: boolean
   reauthenticatedUntilMs?: number | null
@@ -612,6 +616,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     repairing.current = true
     ;(async () => {
       try {
+        await moveToName(data?.homeName)
         const token = await desktopSession()
         if (!token) throw new Error('empty session token')
         setToken(token)
@@ -625,7 +630,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         repairing.current = false
       }
     })()
-  }, [desktopNeedsSession, desktopSession, repairFailed, queryClient, refetch])
+  }, [desktopNeedsSession, desktopSession, repairFailed, queryClient, refetch, data?.homeName])
 
   function onAuthed() {
     // New session: drop any cached (unauthenticated) data and re-check status.
@@ -657,6 +662,17 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
 
   if (desktopNeedsSession) {
+    if (repairFailed && data.needsHomeCode) {
+      return (
+        <Centered>
+          <div className="text-center">
+            <img src={`${API_BASE}/icon-180.png`} alt="" className="mx-auto size-16 rounded-2xl" />
+            <h1 className="mt-5 text-xl font-semibold tracking-tight">Scan the code first</h1>
+            <p className="mt-2 text-sm text-muted-foreground text-pretty">Open Tandemind on your PC, press <span className="text-foreground">Use on your phone</span>, and point your camera at the code.</p>
+          </div>
+        </Centered>
+      )
+    }
     if (repairFailed) {
       return (
         <Centered>

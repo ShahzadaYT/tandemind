@@ -155,6 +155,7 @@ healthRouter.post('/probe-models', async (req: Request, res: Response) => {
       status: o.outcome.status,
       latencyMs: o.outcome.latencyMs ?? null,
       error: o.outcome.error ?? null,
+      retired: o.outcome.retired === true,
     })),
   });
 });

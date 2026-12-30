@@ -2,8 +2,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, desktopCapturer, Notification, dialog, ipcMain, clipboard, nativeTheme, net, screen, shell, type Tray } from 'electron';
-import { startServer, onApprovalNeeded, ensureSessionToken, getUnifiedApiKey, isAutoUpdateCheckEnabled, backupBeforeUpdate, outboundProxyUrl, setCatalogFallbackFetch } from './server.mjs';
-import { loadConfig, saveConfig } from './config.js';
+import { startServer, onApprovalNeeded, ensureSessionToken, endDesktopSessions, getUnifiedApiKey, isAutoUpdateCheckEnabled, backupBeforeUpdate, outboundProxyUrl, setCatalogFallbackFetch } from './server.mjs';
+import type { Server } from 'node:http';
+import { loadConfig, saveConfig, type DesktopConfig } from './config.js';
+import { closeDoor, ensureFirewall, openDoor, readFirewall, setHomeEnv, withHomeDefaults, withNewCode } from './home-network.js';
 import { homeUrls } from './home-urls.js';
 import { installFileLogger } from './logger.js';
 import { buildTray, refreshTrayLocale, refreshTrayMenu } from './tray.js';
@@ -19,6 +21,8 @@ import { gatewayBaseUrl, parseBaseUrlKind } from './base-urls.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LOGIN_ITEM = { args: ['--hidden'] };
+// A restart someone asked for shows the window, also when this run began hidden at sign-in.
+const relaunch = () => app.relaunch({ args: process.argv.slice(1).filter(a => a !== '--hidden') });
 const DEFAULT_PORT = 31416; // upstream FreeLLMAPI uses 31415; keep both able to run
 
 // Lean posture: one instance, menu-bar only. GPU stays ON — vibrancy
@@ -169,14 +173,48 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.handle('freeapi:copy-api-key', () => clipboard.writeText(getUnifiedApiKey()));
   ipcMain.handle('freeapi:get-login-item', () => app.getLoginItemSettings(LOGIN_ITEM).openAtLogin);
   ipcMain.handle('freeapi:set-login-item', (_e, open: boolean) => app.setLoginItemSettings({ ...LOGIN_ITEM, openAtLogin: open }));
-  ipcMain.handle('localhub:get-home-network', () => ({ on: loadConfig().homeNetwork ?? false, urls: homeUrls(os.networkInterfaces(), resolvedPort) }));
-  // The bind address is fixed when the server starts, so the app restarts.
-  ipcMain.handle('localhub:set-home-network', (_e, on: unknown) => {
-    saveConfig({ ...loadConfig(), homeNetwork: on === true });
-    app.relaunch();
-    app.quit();
+  const homeState = async (error?: string) => {
+    const cfg = loadConfig();
+    const on = cfg.homeNetwork === true;
+    const urls = homeUrls(os.networkInterfaces(), resolvedPort);
+    const firewall = on ? await readFirewall() : null;
+    return {
+      on, urls, open: cfg.homeOpen === true, error,
+      link: on && urls[0] ? `${urls[0]}/#home=${cfg.homeOpen ? '' : cfg.homeCode}` : null,
+      blocked: firewall !== null && (firewall.blocked || !firewall.allowed),
+      publicNetwork: firewall?.home === false,
+    };
+  };
+  ipcMain.handle('localhub:get-home-network', () => homeState());
+  ipcMain.handle('localhub:set-home-network', async (_e, on: unknown) => {
+    if (on === true && !await ensureFirewall()) return homeState('Windows did not get your permission, so nothing was opened. Try again and press Yes.');
+    try { await applyHome({ ...loadConfig(), homeNetwork: on === true }); } catch (err) {
+      console.error('[desktop] could not open the home network door:', err);
+      await applyHome({ ...loadConfig(), homeNetwork: false });
+      return homeState(`Another program uses port ${resolvedPort} on this PC. Close it and try again.`);
+    }
+    return homeState();
   });
+  // Both end every session that a device at home had; the window signs itself in again.
+  ipcMain.handle('localhub:set-home-open', async (_e, open: unknown) => {
+    await applyHome(withNewCode({ ...loadConfig(), homeOpen: open === true }));
+    endDesktopSessions();
+    return homeState();
+  });
+  ipcMain.handle('localhub:open-network-settings', () => shell.openExternal('ms-settings:network'));
   ipcMain.handle('freeapi:quit', () => app.quit());
+
+  let mainServer: Server | null = null;
+  let door: Server | null = null;
+  /** Saves the setting and opens or closes the door on the home network to match. */
+  async function applyHome(next: DesktopConfig): Promise<void> {
+    const cfg = withHomeDefaults(next);
+    saveConfig(cfg);
+    setHomeEnv(cfg);
+    // With LAN access on, the server itself already listens on every address.
+    if (cfg.homeNetwork && !cfg.lanAccess && mainServer) door ??= await openDoor(mainServer, resolvedPort);
+    else { closeDoor(door); door = null; }
+  }
   ipcMain.handle('localhub:pick-folder', async (e, start: unknown) => {
     const options = {
       title: 'Choose the folder the agent can work in',
@@ -236,7 +274,7 @@ if (!app.requestSingleInstanceLock()) {
       if (response !== 0) return;
     }
     saveConfig({ ...loadConfig(), lanAccess: enabling });
-    app.relaunch();
+    relaunch();
     app.quit();
   }
 
@@ -312,9 +350,7 @@ if (!app.requestSingleInstanceLock()) {
     // devices can reach it (#442, #418). Off by default — 127.0.0.1 keeps the
     // API local-only. The bind host is fixed at listen() time, so the tray
     // toggle persists the flag and relaunches.
-    const host = cfg.lanAccess || cfg.homeNetwork ? '0.0.0.0' : '127.0.0.1';
-    if (cfg.homeNetwork) process.env.TANDEMIND_HOME_NETWORK = '1';
-    else delete process.env.TANDEMIND_HOME_NETWORK;
+    const host = cfg.lanAccess ? '0.0.0.0' : '127.0.0.1';
 
     // The bundled server runs in THIS process, so handing it the shell's own
     // version is both the cheapest and the most authoritative answer for the
@@ -341,7 +377,7 @@ if (!app.requestSingleInstanceLock()) {
     setCatalogFallbackFetch((input, init) => net.fetch(String(input), init));
 
     try {
-      const { port } = await startServer({
+      const { server, port } = await startServer({
         dbPath,
         clientDist,
         host,
@@ -349,6 +385,9 @@ if (!app.requestSingleInstanceLock()) {
       });
       resolvedPort = port;
       saveConfig({ ...cfg, port });
+      mainServer = server;
+      // A home network that cannot open must not keep the app from starting.
+      await applyHome(loadConfig()).catch(err => console.error('[desktop] could not open the home network door:', err));
       sessionToken = ensureSessionToken();
       // Held until dismissed: a Notification that is garbage-collected loses its click handler.
       const approvalNotes = new Set<Notification>();
@@ -392,15 +431,12 @@ if (!app.requestSingleInstanceLock()) {
         setTimeout(() => reportHiddenTray(built, port), TRAY_PROBE_DELAY_MS);
       }
 
-      const welcomedBefore = loadConfig().launchDashboardShown ?? false;
       if (
         !process.env.FREEAPI_SHOT
         // Started by Windows at sign-in: stay in the tray (schedules still run).
-        && !(tray !== null && process.argv.includes('--hidden'))
-        && shouldOpenDashboardOnLaunch(process.platform, { trayBuilt: tray !== null, welcomedBefore })
+        && shouldOpenDashboardOnLaunch(process.platform, { trayBuilt: tray !== null, startedAtSignIn: process.argv.includes('--hidden') })
       ) {
         openDashboard(port, sessionToken);
-        if (!welcomedBefore) saveConfig({ ...loadConfig(), launchDashboardShown: true });
       }
 
       // Dev-only UI verification: FREEAPI_SHOT=1 opens the popover and the

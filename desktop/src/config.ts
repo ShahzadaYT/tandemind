@@ -12,10 +12,13 @@ export interface DesktopConfig {
   // on the LAN / Tailscale can reach it (#442, #418). Off by default: exposes
   // the API, guarded only by the unified key. Applied at next server start.
   lanAccess?: boolean;
-  // "Use from other devices at home": the whole app opens in a browser on the home
-  // network, without a password. Its own setting, so an existing lanAccess (API clients
-  // with a key) never turns into this by itself.
+  // "Use on your phone": the whole app opens in a browser on the home network. Its own
+  // setting, so an existing lanAccess (API clients with a key) never turns into this by itself.
   homeNetwork?: boolean;
+  // What the QR code carries: a device needs it once to get in.
+  homeCode?: string;
+  // Any device at home may open the app, without the QR code.
+  homeOpen?: boolean;
   // App version the "macOS is hiding your menu-bar icon" notice was last shown
   // for (#807). Explaining the fix once per version is enough; the tray can stay
   // hidden for as long as the user wants it hidden.
@@ -24,10 +27,6 @@ export interface DesktopConfig {
   // icon alone is a poor "is it running?" signal, and macOS 26 can hide it
   // outright (#807). Users who want the lean menu-bar-only look turn it off.
   showInDock?: boolean;
-  // Set once the dashboard has been opened at startup to show a first-time
-  // Windows user the app is running; the tray icon starts out hidden in the
-  // overflow flyout there (#1353).
-  launchDashboardShown?: boolean;
   // Windows GPU-process recovery step for one app version (#1759). See
   // gpu-recovery.ts.
   gpuRecovery?: GpuRecoveryState;

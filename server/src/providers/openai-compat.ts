@@ -237,6 +237,7 @@ export class OpenAICompatProvider extends BaseProvider {
   private readonly baseUrl: string;
   private readonly extraHeaders: Record<string, string>;
   private readonly validateUrl?: string;
+  private readonly publicModelList: boolean;
   /** Per-provider HTTP timeout override. OpenAI-compatible gateways often buffer
    * non-streaming responses until generation completes, and reasoning models can
    * take >15s before first byte. Default 60000. */
@@ -258,6 +259,8 @@ export class OpenAICompatProvider extends BaseProvider {
     baseUrl: string;
     extraHeaders?: Record<string, string>;
     validateUrl?: string;
+    /** /models answers any key, so the key is checked with an empty chat request instead. */
+    publicModelList?: boolean;
     timeoutMs?: number;
     keyless?: boolean;
     forceSingleToolCall?: boolean;
@@ -269,6 +272,7 @@ export class OpenAICompatProvider extends BaseProvider {
     this.baseUrl = opts.baseUrl;
     this.extraHeaders = opts.extraHeaders ?? {};
     this.validateUrl = opts.validateUrl;
+    this.publicModelList = opts.publicModelList === true;
     // PROVIDER_TIMEOUT_<PLATFORM> wins over the registration default (#547).
     this.timeoutMs = providerTimeoutMs(opts.platform, opts.timeoutMs ?? 60_000);
     this.keyless = opts.keyless ?? false;
@@ -862,14 +866,37 @@ export class OpenAICompatProvider extends BaseProvider {
     // toward auto-disable. Provider-specific validate URLs keep their own shape.
     if (res.ok && !this.validateUrl && typeof res.text === 'function') {
       const text = await res.text().catch(() => '');
+      let list: any;
       try {
-        JSON.parse(text);
+        list = JSON.parse(text);
       } catch {
         throw providerHttpError(res, `${this.name} /models did not answer JSON (got ${JSON.stringify(text.trim().slice(0, 40))}); the service may be retired or down`);
       }
-      return true;
+      return this.publicModelList ? this.validateByChat(apiKey, list) : true;
     }
     return this.validationResult(res);
+  }
+
+  /**
+   * An empty chat costs nothing: a good key gets "no messages", a bad one is refused first.
+   * A refusal can also be about one model, so it takes three to call the key bad.
+   */
+  private async validateByChat(apiKey: string, list: any): Promise<KeyValidationResult> {
+    const ids: string[] = (Array.isArray(list?.data) ? list.data : []).map((m: any) => m?.id)
+      .filter((id: unknown) => typeof id === 'string' && !/embed|clip|guard|safety|detector|translate|retriever|pii/i.test(id));
+    let refused: KeyValidationResult | null = null;
+    for (const model of ids.slice(0, 3)) {
+      const res = await this.fetchWithTimeout(`${this.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { ...this.authHeader(apiKey), 'Content-Type': 'application/json', ...this.extraHeaders },
+        body: JSON.stringify({ model, messages: [], max_tokens: 1 }),
+      }, 30000, { timeoutBounds: 'request' });
+      if (res.status === 404 || res.status === 410) continue;
+      const verdict = await this.validationResult(res);
+      if (verdict === true) return true;
+      refused = verdict;
+    }
+    return refused ?? true;
   }
 
   /**

@@ -1,3 +1,4 @@
+import { probeWords } from '@/lib/probe-words'
 import { useRef, useState, type ReactNode } from 'react'
 import { proxyHost } from '@/lib/model-egress'
 import { Link, useNavigate } from 'react-router-dom'
@@ -106,6 +107,8 @@ export function AxisRangeBar({ values, color }: { values: (number | undefined)[]
 // Models page and the per-model detail page so their columns line up.
 // `sort`/`onToggleSort` make the On column sortable (#2162, see lib/model-sort);
 // without them the header is plain, as on the model detail page.
+const WIDE = 'max-md:hidden'
+
 export function ModelTableHead({ sort, onToggleSort }: {
   sort?: SortState<ModelSortColumn>
   onToggleSort?: (column: ModelSortColumn) => void
@@ -117,21 +120,21 @@ export function ModelTableHead({ sort, onToggleSort }: {
         <th className="py-2 pl-3 pr-1 w-6"></th>
         <th className="py-2 pr-2 w-6 text-center font-medium">#</th>
         <th className="py-2 pr-3 font-medium">{t('models.columnModel')}</th>
-        <th className="py-2 pr-3 font-medium">
+        <th className={`py-2 pr-3 font-medium ${WIDE}`}>
           <span className="inline-flex items-center gap-1"><span className="size-2 rounded-sm" style={{ background: '#22c55e' }} />{t('strategies.weightReliability')}</span>
         </th>
-        <th className="py-2 pr-3 font-medium">
+        <th className={`py-2 pr-3 font-medium ${WIDE}`}>
           <span className="inline-flex items-center gap-1"><span className="size-2 rounded-sm" style={{ background: '#3b82f6' }} />{t('strategies.weightSpeed')}</span>
         </th>
-        <th className="py-2 pr-3 font-medium">
+        <th className={`py-2 pr-3 font-medium ${WIDE}`}>
           <span className="inline-flex items-center gap-1"><span className="size-2 rounded-sm" style={{ background: '#a855f7' }} />{t('strategies.weightIntelligence')}</span>
         </th>
-        <th className="py-2 pr-3 font-medium">
+        <th className={`py-2 pr-3 font-medium ${WIDE}`}>
           <Tooltip text={t('strategies.guardrailsTooltip')}>
             <span className="underline decoration-dotted underline-offset-2 cursor-help">{t('strategies.guardrails')}</span>
           </Tooltip>
         </th>
-        <th className="py-2 pr-3 font-medium text-right">
+        <th className={`py-2 pr-3 font-medium text-right ${WIDE}`}>
           <Tooltip text={t('strategies.scoreTooltip')}>
             <span className="underline decoration-dotted underline-offset-2 cursor-help">{t('strategies.scoreColumn')}</span>
           </Tooltip>
@@ -430,6 +433,11 @@ export function GroupHeaderCells({ group, rank, dragHandle, editableRank, onMove
   const bestLatency = workingMembers.reduce<number | null>((min, m) => (
     m.probeLatencyMs != null && (min == null || m.probeLatencyMs < min) ? m.probeLatencyMs : min
   ), null)
+  const silent = group.members.find(m => m.probeStatus === 'unavailable' || m.probeStatus === 'unknown')
+  const probe = workingMembers.length > 0
+    ? { text: bestLatency != null ? `Working, ${bestLatency < 1000 ? `${bestLatency} ms` : `${(bestLatency / 1000).toFixed(1)} s`}` : 'Working', title: 'It answered its last test', tone: 'text-emerald-700 dark:text-emerald-400' }
+    : silent ? { text: probeWords(silent.probeError), title: silent.probeError ?? 'It did not answer its last test', tone: allUnavailable ? 'text-destructive' : 'text-amber-700 dark:text-amber-400' }
+    : null
   const isNew = group.members.some(m => m.isNew)
   const quota = groupQuotaBadge(group.members, t)
   const maxCtx = groupMaxContext(group.members)
@@ -446,51 +454,34 @@ export function GroupHeaderCells({ group, rank, dragHandle, editableRank, onMove
           ? <RankEditor rank={rank} onMoveRank={onMoveRank} />
           : rank}
       </td>
-      <td className="py-2 pr-3 align-middle">
+      <td className="w-full max-w-0 py-1.5 pr-3 align-middle md:w-80 md:min-w-64 md:max-w-80">
         <div className="flex items-center gap-1.5 min-w-0">
-          <Link to={`/models/chat/${detailId}`} aria-label={t('models.viewProviders')} onClick={e => e.stopPropagation()} className="flex items-center gap-2 flex-wrap text-left min-w-0">
-            <span className="font-medium text-sm">{group.label}</span>
+          <Link to={`/models/chat/${detailId}`} aria-label={t('models.viewProviders')} onClick={e => e.stopPropagation()} className="min-w-0 flex-1 text-left">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate text-sm font-medium" title={group.label}>{group.label}</span>
+              <RateLimitBadge rows={rateRows} />
+              {isNew && <span className="shrink-0 rounded-full px-1.5 text-xs bg-primary/15 text-primary">New</span>}
+              <EgressBadge rows={group.members} />
+            </span>
+            {/* One quiet line instead of a row of coloured labels: what stands out is the name and a problem. */}
+            <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">
+            {probe && <><span title={probe.title} className={`shrink-0 ${probe.tone}`}>{probe.text}</span><span aria-hidden>·</span></>}
+            <span className="truncate">
             {solo
-              ? <span className="text-xs text-muted-foreground" title={memberEndpointTitle(group.members[0], siblings)}>{memberProviderLabel(group.members[0], siblings)}</span>
+              ? <span title={memberEndpointTitle(group.members[0], siblings)}>{memberProviderLabel(group.members[0], siblings)}</span>
               : <Tooltip text={t('models.servedBy', { providers: group.members.map(m => memberProviderLabel(m, siblings)).join('\n') })}>
-                  <span className="text-xs rounded-full px-1.5 py-0.5 bg-muted text-muted-foreground">{t('models.providerCount', { count: group.members.length })}</span>
+                  <span>{t('models.providerCount', { count: group.members.length })}</span>
                 </Tooltip>}
-            {quota && (
-              <span title={quota.title} className="text-xs rounded-full px-1.5 py-0.5 bg-muted text-muted-foreground tabular-nums">
-                {quota.text}
-              </span>
-            )}
-            <RateLimitBadge rows={rateRows} />
-            {maxCtx > 0 && (
-              <span title={t('models.ctxTitle')} className="text-xs rounded-full px-1.5 py-0.5 bg-muted text-muted-foreground tabular-nums">
-                {t('models.ctxBadge', { size: formatContext(maxCtx) })}
-              </span>
-            )}
-            {vision && (
-              <span title={t('models.visionTitle')} className="text-xs rounded-full px-1.5 py-0.5 bg-cyan-600/15 text-cyan-700 dark:bg-cyan-400/15 dark:text-cyan-400">{t('models.vision')}</span>
-            )}
-            {tools && (
-              <span title={t('models.toolsTitle')} className="text-xs rounded-full px-1.5 py-0.5 bg-violet-600/15 text-violet-700 dark:bg-violet-400/15 dark:text-violet-400">{t('models.tools')}</span>
-            )}
-            {workingMembers.length > 0 ? (
-              <span title="Verified working by live probe" className="text-xs rounded-full px-1.5 py-0.5 bg-emerald-600/15 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-400 tabular-nums">
-                Working{bestLatency != null ? ` · ${bestLatency}ms` : ''}
-              </span>
-            ) : allUnavailable ? (
-              <span title="Failed live probe" className="text-xs rounded-full px-1.5 py-0.5 bg-destructive/15 text-destructive">
-                Unavailable
-              </span>
-            ) : null}
-            {isNew && (
-              <span className="text-xs rounded-full px-1.5 py-0.5 bg-primary/15 text-primary">
-                New
-              </span>
-            )}
-            <EgressBadge rows={group.members} />
+            {maxCtx > 0 && <span title={t('models.ctxTitle')}> · {t('models.ctxBadge', { size: formatContext(maxCtx) })}</span>}
+            {vision && <span title={t('models.visionTitle')}> · {t('models.vision')}</span>}
+            {tools && <span title={t('models.toolsTitle')}> · {t('models.tools')}</span>}
+            {quota && <span title={quota.title}> · {quota.text}</span>}
+            </span>
+            </span>
           </Link>
           {/* Quick-copy the unified model id (#343). Stop propagation so it neither
               follows the model link nor triggers the row's navigate-on-click. */}
-          <span onClick={e => e.stopPropagation()} className="shrink-0">
+          <span onClick={e => e.stopPropagation()} className="shrink-0 max-md:hidden">
             <CopyButton
               text={copyId}
               label={t('models.copyModelId')}
@@ -499,11 +490,11 @@ export function GroupHeaderCells({ group, rank, dragHandle, editableRank, onMove
           </span>
         </div>
       </td>
-      <td className="py-2 pr-3 align-middle">{measured.length === 0 ? <AxisNoData /> : <AxisRangeBar values={measured.map(m => m.reliability)} color="#22c55e" />}</td>
-      <td className="py-2 pr-3 align-middle">{measured.length === 0 ? <AxisNoData /> : <AxisRangeBar values={measured.map(m => m.speed)} color="#3b82f6" />}</td>
-      <td className="py-2 pr-3 align-middle"><AxisRangeBar values={group.members.map(m => m.intelligence)} color="#a855f7" /></td>
-      <td className="py-2 pr-3 align-middle font-mono text-xs text-muted-foreground tabular-nums">{guard < 0.999 ? `×${guard.toFixed(2)}` : '—'}</td>
-      <td className="py-2 pr-3 align-middle text-right font-mono text-xs font-medium tabular-nums">
+      <td className={`py-1.5 pr-3 align-middle ${WIDE}`}>{measured.length === 0 ? <AxisNoData /> : <AxisRangeBar values={measured.map(m => m.reliability)} color="#22c55e" />}</td>
+      <td className={`py-1.5 pr-3 align-middle ${WIDE}`}>{measured.length === 0 ? <AxisNoData /> : <AxisRangeBar values={measured.map(m => m.speed)} color="#3b82f6" />}</td>
+      <td className={`py-1.5 pr-3 align-middle ${WIDE}`}><AxisRangeBar values={group.members.map(m => m.intelligence)} color="#a855f7" /></td>
+      <td className={`py-1.5 pr-3 align-middle font-mono text-xs text-muted-foreground tabular-nums ${WIDE}`}>{guard < 0.999 ? `×${guard.toFixed(2)}` : '—'}</td>
+      <td className={`py-1.5 pr-3 align-middle text-right font-mono text-xs font-medium tabular-nums ${WIDE}`}>
         {solo ? (
           best.score !== undefined ? best.score.toFixed(3) : '–'
         ) : (

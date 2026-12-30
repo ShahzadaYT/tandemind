@@ -124,6 +124,11 @@ export function desktopSessionToken(): string {
   return createSession(first.id, 'desktop');
 }
 
+/** Signs out every browser that got in without a password (the desktop app's own window comes back by itself). */
+export function endDesktopSessions(): void {
+  getDb().prepare("DELETE FROM sessions WHERE auth_source = 'desktop'").run();
+}
+
 /** Mint a session and return the raw token (only the hash is persisted). */
 export function createSession(userId: number, authSource: AuthSource = 'password'): string {
   const token = crypto.randomBytes(32).toString('hex');

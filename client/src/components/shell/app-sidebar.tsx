@@ -3,11 +3,12 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router-dom'
 import {
-  Bot, Cpu, History, KeyRound, LogOut, Menu, MessageSquare, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, ScrollText, Search, Settings, Sun, Trash2,
+  Bot, Cpu, History, KeyRound, LogOut, Menu, MessageSquare, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, ScrollText, Search, Settings, Smartphone, Sun, Trash2,
 } from 'lucide-react'
 import { FileIcon } from '@/components/attachments/file-icon'
 import { ChangeCredentialsModal, type AuthStatus } from '@/components/auth-gate'
 import { openCommandPalette } from '@/components/command-palette-state'
+import { canUsePhone, PhoneDialog } from '@/components/phone-access'
 import { SettingsDialog } from '@/components/settings-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { WaitingBadge } from '@/components/waiting-badge'
@@ -91,6 +92,7 @@ function Panel({ open, toggle, onGo, onSettings }: { open: boolean; toggle?: () 
   const { pathname } = useLocation()
   const { conversations, activeId, open: openChat, rename, remove } = useConversations()
   const { resolvedDark, setTheme } = useTheme()
+  const [phone, setPhone] = useState(false)
   const row = (active: boolean) => `flex h-8 items-center gap-2.5 rounded-lg text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 ${open ? 'px-2.5' : 'justify-center'} ${active ? 'bg-sidebar-accent font-medium text-foreground' : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground'}`
   const themeLabel = resolvedDark ? 'Use the light theme' : 'Use the dark theme'
   return (
@@ -135,6 +137,10 @@ function Panel({ open, toggle, onGo, onSettings }: { open: boolean; toggle?: () 
         </div>
       ) : <div className="flex-1" />}
       <div className="shrink-0 space-y-1.5 border-t border-sidebar-border p-2" style={NO_DRAG}>
+        {canUsePhone() && <button type="button" onClick={() => setPhone(true)} aria-label={open ? undefined : 'Use on your phone'} title={open ? undefined : 'Use on your phone'} className={`${row(false)} w-full`}>
+          <Smartphone className="size-4 shrink-0" aria-hidden />{open && 'Use on your phone'}
+        </button>}
+        <PhoneDialog open={phone} onOpenChange={setPhone} />
         <EngineChip compact={!open} />
         <div className={`flex items-center ${open ? 'gap-0.5' : 'flex-col'}`}>
           <button type="button" onClick={() => { onGo?.(); onSettings() }} aria-label={t('nav.settings')} title={t('nav.settings')} className={ICON}><Settings className="size-4.5" /></button>

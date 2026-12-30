@@ -9,7 +9,7 @@ import { apiFetch } from '@/lib/api'
 // from this PC's free memory, and the sampling values come from the model file.
 
 type Thinking = 'auto' | 'on' | 'off'
-interface RunSettings { kv?: string; moeCpuLayers?: number; gpuLayers?: number; threads?: number; batch?: number; thinking?: 'on' | 'off' }
+interface RunSettings { kv?: string; moeCpuLayers?: number; moeCacheMiB?: number; gpuLayers?: number; threads?: number; batch?: number; thinking?: 'on' | 'off' }
 interface Info {
   model: { id: string; name: string; path: string; maxContext: number } | null
   loaded?: boolean
@@ -62,8 +62,8 @@ export function LocalModelSettings({ model, purpose }: { model: string; purpose:
   return (
     <section className="space-y-3 rounded-lg border bg-muted/30 p-3" aria-label="How this model runs">
       <div className="min-w-0">
-        <p className="truncate font-mono text-[11px]" title={data.model.name}>{data.model.name}</p>
-        <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground" role="status">
+        <p className="truncate font-mono text-xs" title={data.model.name}>{data.model.name}</p>
+        <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
           {busy ? <><Loader2 className="size-3 animate-spin motion-reduce:animate-none" aria-hidden />Loading the model…</> : data.loaded ? <><Check className="size-3 text-primary" aria-hidden />Loaded on this PC</> : 'On this PC, not loaded yet'}
         </p>
       </div>
@@ -78,24 +78,24 @@ export function LocalModelSettings({ model, purpose }: { model: string; purpose:
         <div role="group" aria-label="Thinking" className="grid grid-cols-3 gap-0.5 rounded-lg bg-muted p-0.5">
           {THINKING.map(t => (
             <button key={t.id} type="button" aria-pressed={nowThinking === t.id} disabled={busy} onClick={() => setThinking(t.id)}
-              className={`min-h-7 rounded-md px-1 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${nowThinking === t.id ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
+              className={`min-h-7 rounded-md px-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${nowThinking === t.id ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
               {t.label}
             </button>
           ))}
         </div>
-        <p className="text-[11px] leading-snug text-muted-foreground">{THINKING.find(t => t.id === nowThinking)!.hint}</p>
+        <p className="text-xs leading-snug text-muted-foreground">{THINKING.find(t => t.id === nowThinking)!.hint}</p>
       </div>
       {s && (s.temp !== undefined || s.top_p !== undefined) && (
-        <p className="text-[11px] leading-snug text-muted-foreground">
+        <p className="text-xs leading-snug text-muted-foreground">
           From the model's maker, applied for you: {[s.temp !== undefined && `temperature ${s.temp}`, s.top_p !== undefined && `top-p ${s.top_p}`, s.top_k !== undefined && `top-k ${s.top_k}`].filter(Boolean).join(', ')}.
         </p>
       )}
       <div className="flex flex-col gap-1.5">
         {dirty && <Button size="sm" disabled={busy} onClick={apply}>Apply</Button>}
         <Button size="sm" variant={dirty ? 'outline' : 'default'} disabled={busy} onClick={useRecommended}><Sparkles className="size-3.5" />Use recommended</Button>
-        <p className="text-[11px] leading-snug text-muted-foreground">{rec.why}</p>
+        <p className="text-xs leading-snug text-muted-foreground">{rec.why}</p>
       </div>
-      {load.isError && <p role="alert" className="text-[11px] text-destructive">{load.error.message}</p>}
+      {load.isError && <p role="alert" className="text-xs text-destructive">{load.error.message}</p>}
     </section>
   )
 }

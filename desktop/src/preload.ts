@@ -50,6 +50,8 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
 
 // "Choose folder" for the agent's working folder. Only ever returns the path the
 // person picked in the system dialog, or null if they cancelled.
+// The Capture button: a picture of each screen and open window, only while its dialog asks.
+contextBridge.exposeInMainWorld('__TANDEMIND_CAPTURE__', () => ipcRenderer.invoke('localhub:capture-sources'));
 contextBridge.exposeInMainWorld('__LOCALHUB_PICK_FOLDER__', (start: string) => ipcRenderer.invoke('localhub:pick-folder', start));
 
 // The running build's version, so the dashboard can show which one it is and

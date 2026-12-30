@@ -19,7 +19,7 @@ import { ModelBrowserPanel } from './SetupPage'
 // the cloud providers, and an optional external backend. English literals on
 // purpose: this page is the fork's own, outside the upstream 60-locale set.
 
-interface RunSettings { kv?: 'f16' | 'q8_0' | 'q4_0'; moeCpuLayers?: number; gpuLayers?: number; threads?: number; batch?: number }
+interface RunSettings { kv?: 'f16' | 'q8_0' | 'q4_0'; moeCpuLayers?: number; moeCacheMiB?: number; gpuLayers?: number; threads?: number; batch?: number }
 interface Estimate {
   context: number
   settings: RunSettings
@@ -60,6 +60,8 @@ export interface Engine {
     note?: string
     lastUsed?: number
     idleMinutes?: number
+    watch?: boolean
+    speed?: { last?: number; usual?: number }
   }
 }
 interface LocalEndpoint { baseUrl: string; keyId: number; reachable: boolean; registered: string[]; live: string[]; error?: string }
@@ -98,7 +100,7 @@ export function ErrorText({ children }: { children: ReactNode }) {
 }
 
 /** The one standout on the screen: what is running and how full the GPU is. */
-export function EnginePanel({ data, onUnload, onIdle, busy, ref }: { data: Engine; onUnload: () => void; onIdle: (minutes: number) => void; busy: boolean; ref: Ref<HTMLDivElement> }) {
+export function EnginePanel({ data, onUnload, onIdle, onWatch, busy, ref }: { data: Engine; onUnload: () => void; onIdle: (minutes: number) => void; onWatch?: (on: boolean) => void; busy: boolean; ref: Ref<HTMLDivElement> }) {
   const idleId = useId()
   const { state, gpu } = data
   const used = gpu ? gpu.totalMiB - gpu.freeMiB : 0
@@ -139,6 +141,13 @@ export function EnginePanel({ data, onUnload, onIdle, busy, ref }: { data: Engin
           {IDLE.map(n => <option key={n} value={n}>{n === 0 ? 'Never' : `${n} min`}</option>)}
         </select>
       </div>
+      {onWatch && (
+        <label className="mt-2 flex items-start gap-2 text-xs text-muted-foreground">
+          <input type="checkbox" className="mt-0.5 accent-primary" checked={state.watch !== false} onChange={e => onWatch(e.target.checked)} />
+          <span>Make room when a game or a render needs the graphics card, and come back after it</span>
+        </label>
+      )}
+      {state.status === 'ready' && state.speed?.usual && <p className="mt-2 text-xs text-muted-foreground tabular-nums">Writes about {Math.round(state.speed.usual)} tokens a second with these settings{state.speed.last && state.speed.last < state.speed.usual * 0.6 ? `, now only ${Math.round(state.speed.last)}` : ''}.</p>}
       {gpu ? (
         <div className="mt-4">
           <div className="mb-1 flex flex-wrap justify-between gap-x-3 text-xs text-muted-foreground">
@@ -207,7 +216,7 @@ const CONTEXT_CHOICES = [4096, 8192, 16384, 32768, 40960, 65536, 98304, 131072, 
 
 /** Run settings for one model: smaller context, a lighter cache, experts in RAM, fewer GPU layers. Shows what it will need before loading. */
 function RunSettingsPanel({ m, defaultContext, disabled, onLoad }: { m: Model; defaultContext: number; disabled: boolean; onLoad: (v: { context: number; settings: RunSettings }) => void }) {
-  const ids = { ctx: useId(), kv: useId(), moe: useId(), gpu: useId(), threads: useId(), batch: useId() }
+  const ids = { ctx: useId(), kv: useId(), moe: useId(), moeCache: useId(), gpu: useId(), threads: useId(), batch: useId() }
   const [context, setContext] = useState(Math.min(m.saved?.context ?? defaultContext, m.maxContext))
   const [settings, setSettings] = useState<RunSettings>(m.saved?.settings ?? {})
   const set = (patch: RunSettings) => setSettings(s => ({ ...s, ...patch }))
@@ -249,6 +258,13 @@ function RunSettingsPanel({ m, defaultContext, disabled, onLoad }: { m: Model; d
             <label htmlFor={ids.moe} className="text-xs font-medium">Expert layers kept in RAM (0 to {m.layers})</label>
             <Input id={ids.moe} type="number" inputMode="numeric" min={0} max={m.layers} value={settings.moeCpuLayers ?? 0} onChange={ev => set({ moeCpuLayers: Math.min(num(ev.target.value) ?? 0, m.layers) })} />
             <p className="text-xs text-muted-foreground">Frees about {gb(((m.sizeMiB * 0.8) / m.layers))} of GPU memory per layer. Speed drops a little for each one.</p>
+          </div>
+        )}
+        {m.moe && !!settings.moeCpuLayers && (
+          <div className={field}>
+            <label htmlFor={ids.moeCache} className="text-xs font-medium">Graphics memory for busy experts, in MB</label>
+            <Input id={ids.moeCache} type="number" inputMode="numeric" min={0} step={500} value={settings.moeCacheMiB ?? 0} onChange={ev => set({ moeCacheMiB: num(ev.target.value) })} />
+            <p className="text-xs text-muted-foreground">Speeds up the experts kept in RAM. 4000 works well, 0 is off.</p>
           </div>
         )}
         <div className={field}>
@@ -311,10 +327,10 @@ function ModelRow({ m, loaded, disabled, defaultContext, onLoad, onLoadWith }: {
         <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${loaded ? 'bg-primary text-primary-foreground' : 'bg-primary/10 text-primary'}`}><Cpu className="size-5" aria-hidden /></span>
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-sm font-semibold">{modelTitle(m.name)}</h3>
-          <p className="truncate font-mono text-[11px] text-muted-foreground" title={m.name}>{m.name}</p>
+          <p className="truncate font-mono text-xs text-muted-foreground" title={m.name}>{m.name}</p>
         </div>
       </div>
-      <ul className="mt-3 flex flex-wrap gap-1.5 text-[11px]" aria-label="Details">
+      <ul className="mt-3 flex flex-wrap gap-1.5 text-xs" aria-label="Details">
         <li className={`rounded-full px-2 py-0.5 font-medium ${fits ? 'bg-primary/10 text-primary' : partial ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400' : 'bg-destructive/10 text-destructive'}`}>{badge}</li>
         <li className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground tabular-nums">{gb(m.sizeMiB)}</li>
         <li className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground tabular-nums">up to {Math.round(m.maxContext / 1024)}k</li>
@@ -370,6 +386,7 @@ export function useLocalHub() {
     onSettled: refresh,
   })
   const unload = useMutation({ mutationFn: () => post('/api/engine/unload'), onSettled: refresh })
+  const watch = useMutation({ mutationFn: (on: boolean) => post('/api/engine/card', { watch: on }), onSettled: refresh, onError: err => toast.error(message(err)) })
   const idle = useMutation({ mutationFn: (minutes: number) => post('/api/engine/idle', { minutes }, 'PUT'), onSettled: refresh, onError: err => toast.error(message(err)) })
   const pref = useMutation({ mutationFn: (p: string) => post('/api/local/route-pref', { pref: p }, 'PUT'), onSettled: refresh, onError: err => toast.error(message(err)) })
   // One choice sets both server settings: where the first answer comes from, and who checks it.
@@ -380,7 +397,7 @@ export function useLocalHub() {
   })
   const mode = useMutation({ mutationFn: (m: string) => post('/api/local/default-mode', { mode: m }, 'PUT'), onSettled: refresh, onError: err => toast.error(message(err)) })
   const setReview = useMutation({ mutationFn: (model: string | null) => post('/api/local/review-model', { model }, 'PUT'), onSuccess: refresh, onError: err => toast.error(message(err)) })
-  return { context, setContext, engine, status, refresh, post, load, unload, idle, pref, mode, answer, setReview }
+  return { context, setContext, engine, status, refresh, post, load, unload, idle, watch, pref, mode, answer, setReview }
 }
 
 /** One real question, so you know the model answers before an app depends on it. */
@@ -433,7 +450,7 @@ export function EngineAndSwitch() {
   const hub = useLocalHub()
   const ids = { review: useId() }
   const panel = useRef<HTMLDivElement>(null)
-  const { engine, status: statusQ, unload, idle, mode, answer, setReview } = hub
+  const { engine, status: statusQ, unload, idle, watch, mode, answer, setReview } = hub
   const data = engine.data
   const review = statusQ.data
   return (
@@ -447,7 +464,7 @@ export function EngineAndSwitch() {
         </div>
       ) : (
         <>
-          <EnginePanel ref={panel} data={data} onUnload={() => { panel.current?.focus(); unload.mutate() }} onIdle={n => idle.mutate(n)} busy={unload.isPending} />
+          <EnginePanel ref={panel} data={data} onUnload={() => { panel.current?.focus(); unload.mutate() }} onIdle={n => idle.mutate(n)} onWatch={on => watch.mutate(on)} busy={unload.isPending} />
           <QuickTest modelId={data.state.model?.id} />
           <Suggestions engine={data} status={review} />
         </>
@@ -560,7 +577,7 @@ export default function LocalModels() {
           {s?.status === 'error' && <ErrorText>{s.error}</ErrorText>}
           {s?.note && s.status !== 'error' && <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">{s.note}</p>}
           {!data.engine && (
-            <ErrorText>The engine that runs models is not installed yet. <Link to="/" className="underline">Install it from Home</Link> (one click). You can already browse and download models below.</ErrorText>
+            <ErrorText>The engine that runs models is not installed yet. <Link to="/models/overview" className="underline">Install it from the overview</Link> (one click). You can already browse and download models below.</ErrorText>
           )}
 
           <div className="mt-6"><ScanModels /></div>

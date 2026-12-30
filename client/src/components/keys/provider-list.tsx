@@ -516,7 +516,7 @@ export function ProviderList({ onAddKey }: { onAddKey: (platform?: Platform) => 
               <div key={group.value}>
                 {sectionStart && (
                   <div className={`pb-2 ${i === 0 ? '' : 'pt-4'}`}>
-                    <h2 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                       {group.search ? t('search.keysSection') : t('search.keysModelsSection')}
                     </h2>
                     {group.search && <p className="text-xs text-muted-foreground">{t('search.keysSectionHint')}</p>}
@@ -538,14 +538,14 @@ export function ProviderList({ onAddKey }: { onAddKey: (platform?: Platform) => 
                   >
                     <h3 className="text-sm font-medium">{group.label}</h3>
                     {group.search && (
-                      <Badge variant="outline" className="border-sky-600/30 text-[10px] text-sky-700 dark:text-sky-300">
+                      <Badge variant="outline" className="border-sky-600/30 text-xs text-sky-700 dark:text-sky-300">
                         {t('search.badge')}
                       </Badge>
                     )}
                     <Badge variant="secondary" className="tabular-nums">{group.keys.length}</Badge>
                     {group.customGroup && (
                       <Tooltip text={t('keys.groupHandleHint', { handle: groupHandle(group.customGroup) })}>
-                        <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                        <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
                           #{groupHandle(group.customGroup)}
                         </code>
                       </Tooltip>
@@ -771,13 +771,13 @@ export function ProviderList({ onAddKey }: { onAddKey: (platform?: Platform) => 
                               {k.label || t('keys.editKey')}
                             </button>
                             {k.baseUrl && (
-                              <code className={`text-[11px] text-muted-foreground font-mono truncate max-w-[260px] ${k.enabled ? '' : 'opacity-50'}`} title={k.baseUrl}>
+                              <code className={`text-xs text-muted-foreground font-mono truncate max-w-[260px] ${k.enabled ? '' : 'opacity-50'}`} title={k.baseUrl}>
                                 {k.baseUrl}
                               </code>
                             )}
                             {pausedUntilMs !== null ? (
                               <span
-                                className={`inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium tabular-nums text-amber-800 dark:bg-amber-400/15 dark:text-amber-300 ${k.enabled ? '' : 'opacity-50'}`}
+                                className={`inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium tabular-nums text-amber-800 dark:bg-amber-400/15 dark:text-amber-300 ${k.enabled ? '' : 'opacity-50'}`}
                                 data-testid="key-paused-badge"
                               >
                                 {pausedUntilLabel
@@ -791,7 +791,7 @@ export function ProviderList({ onAddKey }: { onAddKey: (platform?: Platform) => 
                             {(k.modelScope?.length ?? 0) > 0 && (
                               <Badge
                                 variant="secondary"
-                                className={`text-[10px] text-muted-foreground ${k.enabled ? '' : 'opacity-50'}`}
+                                className={`text-xs text-muted-foreground ${k.enabled ? '' : 'opacity-50'}`}
                                 title={k.modelScope!.join(', ')}
                               >
                                 {t(k.modelScope!.length === 1 ? 'keys.modelScopeBadgeOne' : 'keys.modelScopeBadgeOther', { count: k.modelScope!.length })}
@@ -810,7 +810,7 @@ export function ProviderList({ onAddKey }: { onAddKey: (platform?: Platform) => 
                                 <Badge
                                   variant="outline"
                                   aria-label={t('keys.quotaBalanceLeft', { remaining: new Intl.NumberFormat(locale).format(balance.remaining) })}
-                                  className={`text-[10px] tabular-nums ${balance.fraction != null && balance.fraction <= 0.2
+                                  className={`text-xs tabular-nums ${balance.fraction != null && balance.fraction <= 0.2
                                     ? 'border-amber-600/30 text-amber-700 dark:text-amber-300'
                                     : 'text-muted-foreground'} ${k.enabled ? '' : 'opacity-50'}`}
                                 >
@@ -827,7 +827,7 @@ export function ProviderList({ onAddKey }: { onAddKey: (platform?: Platform) => 
                                   ? t('keys.lastWorkedHint', { when: formatSqliteUtcToLocalTime(lastWorked, { hour: '2-digit', minute: '2-digit' }) })
                                   : t('keys.lastWorkedNever')}
                               >
-                                <span className="text-[11px] text-muted-foreground tabular-nums">
+                                <span className="text-xs text-muted-foreground tabular-nums">
                                   {formatSqliteUtcToLocalTime(lastChecked, { hour: '2-digit', minute: '2-digit' })}
                                 </span>
                               </Tooltip>
@@ -1044,7 +1044,7 @@ export function ProviderList({ onAddKey }: { onAddKey: (platform?: Platform) => 
                                 {customModels.map(model => {
                                   const modelKey = customModelDeleteKey(model)
                                   return (
-                                    <div key={modelKey} className="inline-flex min-w-0 items-center gap-2 rounded-md border bg-background px-2 py-1 text-[11px]">
+                                    <div key={modelKey} className="inline-flex min-w-0 items-center gap-2 rounded-md border bg-background px-2 py-1 text-xs">
                                       <input
                                         type="checkbox"
                                         checked={selectedModelKeys.has(modelKey)}
@@ -1059,7 +1059,7 @@ export function ProviderList({ onAddKey }: { onAddKey: (platform?: Platform) => 
                                         aria-label={t('keys.selectModel')}
                                         className="size-3 flex-shrink-0 accent-foreground cursor-pointer"
                                       />
-                                      <span className="rounded border px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+                                      <span className="rounded border px-1.5 py-0.5 text-xs uppercase tracking-wide text-muted-foreground">
                                         {t(CUSTOM_MODEL_KIND_LABEL[model.kind])}
                                       </span>
                                       <span className="max-w-[180px] truncate font-medium" title={model.modelId}>

@@ -59,7 +59,7 @@ export function ModelScopeDialog({
       <DialogPopup maxWidth="max-w-md">
         <DialogTitle>{t('keys.modelScope')}</DialogTitle>
         <p className="mt-1 text-xs text-muted-foreground">{t('keys.modelScopeDesc')}</p>
-        <code className="mt-2 block truncate font-mono text-[11px] text-muted-foreground">{apiKey.maskedKey}</code>
+        <code className="mt-2 block truncate font-mono text-xs text-muted-foreground">{apiKey.maskedKey}</code>
 
         <div className="mt-4 space-y-3">
           {ids.length === 0 ? (
@@ -67,7 +67,7 @@ export function ModelScopeDialog({
           ) : (
             <div className="flex flex-wrap gap-1.5">
               {ids.map(id => (
-                <span key={id} className="inline-flex min-w-0 items-center gap-1 rounded-md border bg-muted/40 px-2 py-0.5 font-mono text-[11px]">
+                <span key={id} className="inline-flex min-w-0 items-center gap-1 rounded-md border bg-muted/40 px-2 py-0.5 font-mono text-xs">
                   <span className="max-w-[240px] truncate" title={id}>{id}</span>
                   <button
                     type="button"
@@ -102,7 +102,7 @@ export function ModelScopeDialog({
                   key={id}
                   type="button"
                   onClick={() => add(id)}
-                  className="max-w-[240px] truncate rounded-md border border-dashed px-2 py-0.5 font-mono text-[11px] text-muted-foreground hover:text-foreground"
+                  className="max-w-[240px] truncate rounded-md border border-dashed px-2 py-0.5 font-mono text-xs text-muted-foreground hover:text-foreground"
                   title={id}
                 >
                   + {id}

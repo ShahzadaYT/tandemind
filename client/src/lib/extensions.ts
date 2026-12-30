@@ -14,8 +14,9 @@ export interface Extension {
   url?: string
   headers?: Record<string, string>
   enabled: boolean
+  trusted?: boolean
 }
-export type ExtensionInput = Omit<Extension, 'id' | 'enabled'>
+export type ExtensionInput = Omit<Extension, 'id' | 'enabled' | 'trusted'>
 export interface ExtTool { name: string; description: string }
 export type TestResult = { ok: true; tools: ExtTool[]; ms: number } | { ok: false; error: string }
 
@@ -23,6 +24,7 @@ export const listExtensions = () => apiFetch<Extension[]>('/api/extensions')
 export const addExtension = (b: ExtensionInput) => apiFetch<Extension>('/api/extensions', { method: 'POST', body: JSON.stringify(b) })
 export const updateExtension = (id: string, b: ExtensionInput) => apiFetch<Extension>(`/api/extensions/${id}`, { method: 'PUT', body: JSON.stringify(b) })
 export const setExtensionEnabled = (id: string, enabled: boolean) => apiFetch<Extension>(`/api/extensions/${id}/enabled`, { method: 'POST', body: JSON.stringify({ enabled }) })
+export const setExtensionTrusted = (id: string, trusted: boolean) => apiFetch<Extension>(`/api/extensions/${id}/trusted`, { method: 'POST', body: JSON.stringify({ trusted }) })
 export const deleteExtension = (id: string) => apiFetch<{ success: boolean }>(`/api/extensions/${id}`, { method: 'DELETE' })
 export const testExtensionById = (id: string) => apiFetch<TestResult>(`/api/extensions/${id}/test`, { method: 'POST', body: '{}' })
 

@@ -47,6 +47,27 @@ function ProjectForm({ initial, onSave, onCancel }: { initial: Input_; onSave: (
   )
 }
 
+interface Allowed { id: number; folder: string; kind: 'command' | 'files'; command?: string }
+/** What the agent may do without asking, folder by folder. */
+function AllowedList() {
+  const qc = useQueryClient()
+  const { data } = useQuery({ queryKey: ['agent-allowed'], queryFn: () => apiFetch<{ allowed: Allowed[] }>('/api/agent/allowed'), staleTime: 0 })
+  if (!data?.allowed?.length) return null
+  return (
+    <section className="space-y-2 pt-2">
+      <div><h3 className="text-sm font-medium">Allowed without asking</h3><p className="mt-0.5 text-xs text-muted-foreground">You said "always" to these. A job that read web pages still asks.</p></div>
+      <ul className="divide-y rounded-md border">
+        {data.allowed.map(a => (
+          <li key={a.id} className="flex items-center gap-2 p-3">
+            <div className="min-w-0 flex-1"><p className={`break-all text-sm ${a.command ? 'font-mono' : ''}`}>{a.command ?? 'Change files'}</p><p className="break-all text-xs text-muted-foreground">{a.folder}</p></div>
+            <Button size="xs" variant="outline" aria-label={`Ask again for ${a.command ?? 'changing files'} in ${a.folder}`} onClick={() => void apiFetch(`/api/agent/allowed/${a.id}`, { method: 'DELETE' }).catch(err => toast.error((err as Error).message)).finally(() => qc.invalidateQueries({ queryKey: ['agent-allowed'] }))}>Ask again</Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 /** `onOpen(folder, chatId)`: go to the Agent tab, in that folder, on that conversation or a new one. */
 export function ProjectsTab({ onOpen }: { onOpen: () => void }) {
   const qc = useQueryClient()
@@ -101,6 +122,7 @@ export function ProjectsTab({ onOpen }: { onOpen: () => void }) {
       {editing === 'new'
         ? <ProjectForm initial={{ name: '', folder: '', instructions: '' }} onSave={save} onCancel={() => setEditing(null)} />
         : <Button size="sm" variant="outline" onClick={() => setEditing('new')}><Plus className="size-4" />New project</Button>}
+      <AllowedList />
     </div>
   )
 }

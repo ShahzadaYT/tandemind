@@ -125,6 +125,7 @@ describe('/api/schedules', () => {
     for (let i = 0; i < 2; i++) chat.push(await call('POST', '/api/agent/runs', { task: 't', folder: work }));
     expect(chat.map(r => r.status)).toEqual([201, 201]);
     chat.forEach(r => stopRun(r.body.id));
+    await until(() => chat.every(r => getRun(r.body.id)!.status === 'stopped')); // or they still take the two slots
   });
 
   it('announces a scheduled run that stops for approval, once, and not a Chat agent run', async () => {

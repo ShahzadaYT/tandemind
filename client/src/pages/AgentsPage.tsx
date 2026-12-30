@@ -125,7 +125,7 @@ function WebAgentsPage() {
                 {WEB_SEARCH_TOOL_KEYS[tool.id] && (
                   <Badge
                     variant="outline"
-                    className="h-auto w-fit whitespace-normal border-sky-600/30 py-0.5 text-[11px] text-sky-700 dark:text-sky-300"
+                    className="h-auto w-fit whitespace-normal border-sky-600/30 py-0.5 text-xs text-sky-700 dark:text-sky-300"
                   >
                     <Globe />
                     {t(WEB_SEARCH_TOOL_KEYS[tool.id])}
@@ -137,7 +137,7 @@ function WebAgentsPage() {
                     {tool.configType === 'guide' ? t('agents.setupGuideHint') : t('agents.setupHint')}
                   </p>
                   <div className="mt-2 flex items-center gap-2 rounded-xl bg-muted/50 px-3 py-2">
-                    <code className="min-w-0 flex-1 truncate font-mono text-[11px]">{command}</code>
+                    <code className="min-w-0 flex-1 truncate font-mono text-xs">{command}</code>
                     <CopyButton text={command} className="size-7 shrink-0" label={t('common.copy')} />
                   </div>
                 </div>
@@ -145,7 +145,7 @@ function WebAgentsPage() {
                   <p className="text-xs font-medium">{t('agents.manualLabel')}</p>
                   <p className="mt-0.5 text-xs text-muted-foreground">{t('agents.manualHint')}</p>
                   <div className="mt-2 flex items-start gap-2 rounded-xl border px-3 py-2">
-                    <code className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-[11px]">
+                    <code className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-xs">
                       {shownConnection}
                     </code>
                     <CopyButton

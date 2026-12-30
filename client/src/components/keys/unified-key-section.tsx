@@ -112,15 +112,15 @@ export function UnifiedKeySection() {
         <p className="mt-2 text-xs text-muted-foreground">{t('keys.quickStartDesc')}</p>
         <div className="mt-3 space-y-3">
           <div>
-            <div className="mb-1 text-[11px] font-medium text-muted-foreground">{t('keys.exampleAuto')}</div>
-            <pre className="overflow-x-auto rounded-lg bg-background p-3 font-mono text-[11px] leading-relaxed"><code>{`curl ${baseUrl}/chat/completions \\
+            <div className="mb-1 text-xs font-medium text-muted-foreground">{t('keys.exampleAuto')}</div>
+            <pre className="overflow-x-auto rounded-lg bg-background p-3 font-mono text-xs leading-relaxed"><code>{`curl ${baseUrl}/chat/completions \\
   -H "Authorization: Bearer $YOUR_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"model":"auto","messages":[{"role":"user","content":"Hello"}]}'`}</code></pre>
           </div>
           <div>
-            <div className="mb-1 text-[11px] font-medium text-muted-foreground">{t('keys.exampleFast')}</div>
-            <pre className="overflow-x-auto rounded-lg bg-background p-3 font-mono text-[11px] leading-relaxed"><code>{`curl ${baseUrl}/chat/completions \\
+            <div className="mb-1 text-xs font-medium text-muted-foreground">{t('keys.exampleFast')}</div>
+            <pre className="overflow-x-auto rounded-lg bg-background p-3 font-mono text-xs leading-relaxed"><code>{`curl ${baseUrl}/chat/completions \\
   -H "Authorization: Bearer $YOUR_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"model":"auto:fast","messages":[{"role":"user","content":"Hello"}]}'`}</code></pre>

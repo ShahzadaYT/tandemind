@@ -119,7 +119,7 @@ export function CopyKeyDialog({
         <DialogTitle>{t('keys.copyFullKey')}</DialogTitle>
         {/* select-all + break-all so the fallback key can be grabbed in one
             click and still fits the dialog. */}
-        <code className="mt-2 block font-mono text-[11px] text-muted-foreground break-all select-all">
+        <code className="mt-2 block font-mono text-xs text-muted-foreground break-all select-all">
           {revealed ?? maskedKey}
         </code>
 

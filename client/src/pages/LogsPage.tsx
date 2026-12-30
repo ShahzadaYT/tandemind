@@ -58,7 +58,7 @@ const LEVEL_CLASS: Record<LogLevel, string> = {
 
 function Chip({ children }: { children: React.ReactNode }) {
   return (
-    <span className="rounded bg-muted px-1 py-px text-[10px] text-muted-foreground">
+    <span className="rounded bg-muted px-1 py-px text-xs text-muted-foreground">
       {children}
     </span>
   )
@@ -81,12 +81,12 @@ function LogRow({
   return (
     <div
       data-log-level={entry.level}
-      className="flex items-start gap-2 rounded-lg px-2 py-1 font-mono text-[11px] leading-relaxed hover:bg-muted/40"
+      className="flex items-start gap-2 rounded-lg px-2 py-1 font-mono text-xs leading-relaxed hover:bg-muted/40"
     >
       <span className="shrink-0 tabular-nums text-muted-foreground">{formatLogTime(entry.ts)}</span>
       <Badge
         variant="secondary"
-        className={cn('h-4 shrink-0 rounded px-1 font-mono text-[10px] uppercase', LEVEL_CLASS[entry.level])}
+        className={cn('h-4 shrink-0 rounded px-1 font-mono text-xs uppercase', LEVEL_CLASS[entry.level])}
       >
         {entry.level}
       </Badge>
@@ -107,7 +107,7 @@ function LogRow({
           <button
             type="button"
             onClick={onToggleExpand}
-            className="ms-1.5 align-baseline text-[10px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
+            className="ms-1.5 align-baseline text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
           >
             {expanded ? collapseLabel : expandLabel}
           </button>

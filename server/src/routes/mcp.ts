@@ -17,7 +17,8 @@ import { getQuotaOutlook } from '../services/quota-outlook.js';
 import { sanitizeProviderErrorMessage } from '../lib/error-redaction.js';
 import { launchRun } from './agent.js';
 import { getRun, listRuns, stopRun } from '../services/agent.js';
-import { engineState, freeRamMiB, readGpuCached, scanModelsCached, switchTo, unloadModel } from '../services/engine.js';
+import { MEMORY_KINDS, memoryBlock, remember } from '../services/memory.js';
+import { cardLent, engineState, freeRamMiB, lendCard, readGpuCached, scanModelsCached, switchTo, unloadModel } from '../services/engine.js';
 import { z } from 'zod';
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -461,7 +462,7 @@ const adminAllowed = () => getSetting(MCP_ADMIN_SETTING) === 'on';
 const visible = (name: string) => !ADMIN_TOOLS.has(name) || adminAllowed();
 
 function refuseCloudOnPrivate(): void {
-  if (routePref() === 'local-only') throw new Error('Tandemind is set to Private, so nothing may go to a cloud model. Use ask_local, or ask the user to switch Tandemind to Automatic on its Home page.');
+  if (routePref() === 'local-only') throw new Error('Tandemind is set to Private, so nothing may go to a cloud model. Use ask_local, or ask the user to switch Tandemind to Automatic under Models > On this PC.');
 }
 
 /** One question to the hub in a given mode. Returns the text and who produced or checked it. */
@@ -632,10 +633,15 @@ const TOOLS: Record<string, McpTool> = {
         model_id: { type: 'string', description: 'Installed local model id or name (required unless unload=true).' },
         unload: { type: 'boolean', description: 'Set true to unload the currently loaded local model.' },
         context: { type: 'integer', minimum: 1024, description: 'Optional context window override.' },
+        lend_seconds: { type: 'integer', minimum: 0, maximum: 3600, description: 'For a program that renders on the same graphics card: borrow the card for this long. Repeat to extend, 0 gives it back.' },
       },
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     run: async (args) => {
+      if (typeof args.lend_seconds === 'number') {
+        await lendCard(getDb(), Math.min(Math.max(args.lend_seconds, 0), 3600));
+        return { action: args.lend_seconds > 0 ? 'lent' : 'returned', lent: cardLent(), state: engineState() };
+      }
       if (args.unload === true) {
         await unloadModel(getDb(), true);
         return { action: 'unloaded', state: engineState() };
@@ -653,6 +659,24 @@ const TOOLS: Record<string, McpTool> = {
       const context = typeof args.context === 'number' && Number.isInteger(args.context) && args.context >= 1024 ? args.context : undefined;
       await switchTo(getDb(), { path: match.path, ...(context ? { context } : {}) }, engineLogFile());
       return { action: 'loaded', model: { id: match.id, name: match.name }, state: engineState() };
+    },
+  },
+  recall_memory: {
+    title: 'Look up what Tandemind remembers',
+    description: 'Facts, rules, lessons and finished work that Tandemind saved in earlier tasks. Look here before redoing something. What it learned from files on this PC is left out.',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['query'], properties: { query: { type: 'string', maxLength: 2000 }, folder: { type: 'string', description: 'Full path of a project, to include what belongs to it.' } } },
+    annotations: READ_ONLY_LOCAL,
+    run: async (args) => ({ memory: memoryBlock(getDb(), { query: String(args.query ?? ''), ...(typeof args.folder === 'string' ? { scope: args.folder } : {}), cloud: true }) || 'Nothing saved about that.' }),
+  },
+  save_memory: {
+    title: 'Ask Tandemind to remember something',
+    description: 'Save one short lasting fact, lesson, rule or finished piece of work. The person accepts it in Tandemind (Agent, Memory) before it is used. Private things and keys are refused.',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string', maxLength: 600 }, kind: { type: 'string', enum: MEMORY_KINDS }, folder: { type: 'string', description: 'Full path of the project it belongs to.' }, evidence: { type: 'string', maxLength: 300, description: 'For finished work: the check that passed.' } } },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    run: async (args) => {
+      const s = (k: string) => (typeof args[k] === 'string' ? (args[k] as string) : undefined);
+      const r = remember(getDb(), { text: s('text') ?? '', kind: MEMORY_KINDS.find(k => k === args.kind) ?? 'fact', scope: s('folder'), evidence: s('evidence')?.slice(0, 300), source: 'app', propose: true });
+      return r.saved ? { saved: true, status: r.memory!.status } : { saved: false, reason: r.reason };
     },
   },
   healthcheck: {
@@ -884,7 +908,7 @@ async function dispatchRpc(msg: JsonRpcRequest, id: number | string | null, req:
       return rpcResult(id, {
         protocolVersion: PROTOCOL_VERSION,
         capabilities: { tools: {} },
-        serverInfo: { name: 'tandemind', version: '1.3.3' },
+        serverInfo: { name: 'tandemind', version: '1.4.3' },
         instructions: "Tandemind gives you models on the user's own PC and free cloud models. Use ask_local for work that should stay on their computer, ask_cloud for a free cloud model, second_opinion to check an answer, and delegate_task / agent_run_status to hand off folder work to Tandemind's built-in agent.",
       });
     }

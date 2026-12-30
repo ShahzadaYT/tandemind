@@ -52,12 +52,12 @@ export function sha256(bytes: Buffer): string {
 }
 
 /** Store one image (a no-op when the same bytes are already stored) and return its sha256. */
-export function storeAttachment(db: Db, mime: string, bytes: Buffer, now = Date.now()): string {
+export function storeAttachment(db: Db, mime: string, bytes: Buffer, now = Date.now(), filename: string | null = null): string {
   const sha = sha256(bytes);
   db.prepare(`
-    INSERT OR IGNORE INTO playground_attachments (sha256, mime, data, size, created_at_ms)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(sha, mime, bytes, bytes.length, now);
+    INSERT OR IGNORE INTO playground_attachments (sha256, mime, data, size, created_at_ms, filename)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(sha, mime, bytes, bytes.length, now, filename);
   return sha;
 }
 
@@ -66,6 +66,25 @@ export function getAttachment(db: Db, sha: string): { mime: string; data: Buffer
     .get(sha) as { mime: string; data: Uint8Array } | undefined;
   // better-sqlite3 hands back a Buffer, node:sqlite a Uint8Array.
   return row ? { mime: row.mime, data: Buffer.from(row.data) } : undefined;
+}
+
+/** What was read from a video, document or sound file, by the file's own hash; the file itself is not kept. */
+export function storeIngested(db: Db, a: { id: string; mime: string; kind: string; filename: string; sizeBytes: number; extractedText?: string; transcript?: string }): void {
+  const { extractedText, ...meta } = a;
+  db.prepare(`
+    INSERT OR REPLACE INTO playground_attachments (sha256, mime, data, size, created_at_ms, kind, filename, meta_json, extracted_text)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(a.id, a.mime, Buffer.alloc(0), a.sizeBytes, Date.now(), a.kind, a.filename, JSON.stringify(meta), extractedText ?? null);
+}
+
+/** The same again, unless one of its pictures has been cleaned up since. */
+export function getIngested(db: Db, sha: string): object | undefined {
+  const row = db.prepare('SELECT meta_json, extracted_text FROM playground_attachments WHERE sha256 = ? AND meta_json IS NOT NULL')
+    .get(sha) as { meta_json: string; extracted_text: string | null } | undefined;
+  if (!row) return undefined;
+  const meta = JSON.parse(row.meta_json) as { frames?: { sha256: string }[] };
+  if (meta.frames?.some(f => !attachmentExists(db, f.sha256))) return undefined;
+  return row.extracted_text === null ? meta : { ...meta, extractedText: row.extracted_text };
 }
 
 function attachmentExists(db: Db, sha: string): boolean {
@@ -118,15 +137,16 @@ export function externaliseImages<T extends MessageWithImages>(db: Db, messages:
 /**
  * Delete stored images no conversation refers to any more. A reference is a
  * fixed 75-character string, so a substring match over the stored JSON is
- * exact. Returns how many rows went.
+ * exact. A file attached in the last hour (it has a name) may still be waiting in
+ * the composer, so it stays. Returns how many rows went.
  */
 export function deleteOrphanAttachments(db: Db): number {
   const info = db.prepare(`
     DELETE FROM playground_attachments
-     WHERE NOT EXISTS (
+     WHERE (filename IS NULL OR created_at_ms < ?) AND NOT EXISTS (
        SELECT 1 FROM playground_conversations
         WHERE instr(messages_json, '${ATTACHMENT_REF_PREFIX}' || playground_attachments.sha256) > 0
      )
-  `).run();
+  `).run(Date.now() - 3_600_000);
   return info.changes;
 }

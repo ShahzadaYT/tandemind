@@ -8,13 +8,13 @@ import { Switch } from '@/components/ui/switch'
 import { ConfirmButton } from '@/components/confirm-button'
 import { toast } from '@/lib/toast'
 import {
-  addExtension, deleteExtension, formatLines, joinArgs, listExtensions, parseLines, setExtensionEnabled, splitArgs,
+  addExtension, deleteExtension, formatLines, joinArgs, listExtensions, parseLines, setExtensionEnabled, setExtensionTrusted, splitArgs,
   summary, testExtensionById, updateExtension, type Extension, type ExtensionInput, type TestResult,
 } from '@/lib/extensions'
 
 // Settings > Extensions: tool servers (MCP) the agent in Chat can call. New ones
-// start switched off; press Test first. Every call an agent makes to an
-// extension tool still asks for approval in Chat, whatever is set here.
+// start switched off; press Test first. A call to an extension tool asks for
+// approval in Chat, unless the tool only reads and its extension is trusted.
 
 const BLANK = { name: '', transport: 'stdio' as 'stdio' | 'http', command: '', args: '', cwd: '', env: '', url: '', headers: '' }
 type Form = typeof BLANK
@@ -102,12 +102,14 @@ export function ExtensionsPanel() {
   }
   const toggle = (e: Extension, on: boolean) => setExtensionEnabled(e.id, on).then(refresh).catch(() => toast.error('Could not change it'))
 
+  const trust = (e: Extension, on: boolean) => setExtensionTrusted(e.id, on).then(refresh).catch(() => toast.error('Could not change it'))
+
   const list = data ?? []
   return (
     <div className="space-y-4">
       <div className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-xs text-muted-foreground">
         <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-        <p>A command extension is a program this app starts on your PC, with your permissions. Only add ones you trust. New extensions start switched off: press Test, then switch on. Chat's Agent can use the tools of switched-on extensions, and it always asks you before each call.</p>
+        <p>A command extension is a program this app starts on your PC, with your permissions. Only add ones you trust. New extensions start switched off: press Test, then switch on. Chat's Agent can use the tools of switched-on extensions, and it asks you before each call, except for tools that only read in an extension you trust.</p>
       </div>
       {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
       {isError && <p role="alert" className="text-sm text-destructive">Could not load extensions. <button className="underline" onClick={() => void refetch()}>Retry</button></p>}
@@ -131,6 +133,10 @@ export function ExtensionsPanel() {
                     <ConfirmButton size="xs" aria-label={`Delete ${e.name}`} title="Delete" onConfirm={() => deleteExtension(e.id).then(refresh).catch(() => toast.error('Could not delete it'))}>Delete</ConfirmButton>
                     <Switch size="sm" aria-label={`Use ${e.name} in Agent`} checked={e.enabled} onCheckedChange={on => void toggle(e, on)} />
                   </div>
+                  <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                    <Switch size="sm" aria-label={`Trust ${e.name}`} checked={!!e.trusted} onCheckedChange={on => void trust(e, on)} />
+                    Trust: tools that only read run without asking
+                  </label>
                   {t && t !== 'running' && (t.ok ? (
                     <div className="mt-2 text-xs" role="status">
                       <p className="text-muted-foreground">Works: {t.tools.length} tool{t.tools.length === 1 ? '' : 's'} in {t.ms} ms</p>

@@ -39,6 +39,19 @@ describe('/api/extensions', () => {
     expect((await request(app, 'GET', '/api/extensions', { token: getUnifiedApiKey() })).status).toBe(401);
   });
 
+  it('trust is off for a new extension, is set on purpose, and does not survive a change of what it runs', async () => {
+    const add = await request(app, 'POST', '/api/extensions', { token, body: { name: 'Trusty', transport: 'stdio', command: 'one', args: ['a'] } });
+    const at = `/api/extensions/${add.body.id}`;
+    expect(!!add.body.trusted).toBe(false);
+    expect((await request(app, 'POST', `${at}/trusted`, { token, body: { trusted: 'yes' } })).status).toBe(400);
+    expect((await request(app, 'POST', '/api/extensions/nope/trusted', { token, body: { trusted: true } })).status).toBe(404);
+    expect((await request(app, 'POST', `${at}/trusted`, { token, body: { trusted: true } })).body.trusted).toBe(true);
+    // A new name is still the same program; another command or address is not.
+    expect((await request(app, 'PUT', at, { token, body: { name: 'Trusty 2', transport: 'stdio', command: 'one', args: ['a'] } })).body.trusted).toBe(true);
+    expect(!!(await request(app, 'PUT', at, { token, body: { name: 'Trusty 2', transport: 'stdio', command: 'one', args: ['b'] } })).body.trusted).toBe(false);
+    await request(app, 'DELETE', at, { token });
+  });
+
   it('validates, adds switched OFF, masks secrets, tests, enables, edits and deletes', async () => {
     expect((await request(app, 'POST', '/api/extensions', { token, body: { name: 'x', transport: 'stdio' } })).status).toBe(400);
     expect((await request(app, 'POST', '/api/extensions', { token, body: { name: 'x', transport: 'http', url: 'ftp://nope' } })).status).toBe(400);

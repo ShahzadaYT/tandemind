@@ -13,7 +13,7 @@ import { GetAModel } from '@/components/playground/start-panel'
 
 const WAYS_IN: { to: string; icon: LucideIcon; title: string; text: string }[] = [
   { to: '/agent', icon: Bot, title: 'Agent', text: 'Give the built-in agent a folder and a job. Approve once per session.' },
-  { to: '/playground', icon: MessageSquare, title: 'Chat', text: 'Talk to local models, free cloud models, or Smart Auto.' },
+  { to: '/', icon: MessageSquare, title: 'Chat', text: 'Talk to local models, free cloud models, or Smart Auto.' },
   { to: '/models/cloud', icon: KeyRound, title: 'Free cloud & local models', text: 'Link free LLM API keys, test working models, and load local weights.' },
   { to: '/connect', icon: Plug, title: 'Connect apps (MCP)', text: 'Link Antigravity, Claude, and ChatGPT to Tandemind.' },
 ]
@@ -77,12 +77,12 @@ export default function HomePage() {
   }
   return (
     <div className="mx-auto w-full max-w-4xl">
-      <PageHeader title="Home" description="What do you want to do?" divider={false} />
+      <PageHeader title="Overview" description="What do you want to do?" divider={false} />
       <WaysIn />
       <div className="mb-8 rounded-2xl border bg-card p-4">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-medium">Hardware profile</span>
-          <span className="text-[11px] text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             {d.gpu ? `${d.gpu.name} (${Math.round(d.gpu.totalMiB / 1024)} GB VRAM)` : 'No dedicated GPU detected'}
           </span>
         </div>
@@ -100,9 +100,9 @@ export default function HomePage() {
               >
                 <span>
                   <span className="block text-xs font-medium">{t.label}</span>
-                  <span className="block text-[11px] text-muted-foreground">{t.sub}</span>
+                  <span className="block text-xs text-muted-foreground">{t.sub}</span>
                 </span>
-                {rec && <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">Recommended</span>}
+                {rec && <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary">Recommended</span>}
               </button>
             )
           })}

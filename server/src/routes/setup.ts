@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { z } from 'zod';
 import { getDb } from '../db/index.js';
 import { cancelInstall, installEngine, installState, planEngineInstall } from '../services/engine-install.js';
-import { findEngine, readGpu, readGpuCached, scanModels, scanModelsCached, modelFolders, testChat } from '../services/engine.js';
+import { findEngine, readGpu, readGpuCached, listModels, scanModelsCached, testChat } from '../services/engine.js';
 import { cancelModelDownload, downloadModel, downloadState, FEATURED, featuredFits, modelPath, RECOMMENDED, rate } from '../services/model-setup.js';
 import { allSetDownloads, cancelSetDownload, downloadSet, listVariants, modelsRoot, parseRepo, searchModels, variantDir, verifiedManifest } from '../services/hf-models.js';
 import { cleanupPartials } from '../services/downloader.js';
@@ -59,7 +59,7 @@ setupRouter.post('/model/cancel', (req: Request, res: Response) => {
 setupRouter.post('/test', async (req: Request, res: Response) => {
   if (!findEngine()) { fail(res, 409, 'the engine is not installed yet'); return; }
   const wanted = typeof req.body?.id === 'string' ? req.body.id : undefined;
-  const models = scanModels(modelFolders()).sort((a, b) => a.sizeMiB - b.sizeMiB);
+  const models = listModels().sort((a, b) => a.sizeMiB - b.sizeMiB);
   const model = wanted ? models.find(m => m.id === wanted) : models[0];
   if (!model) { fail(res, 409, 'no model is on this PC yet'); return; }
   res.json(await testChat(getDb(), model.id));

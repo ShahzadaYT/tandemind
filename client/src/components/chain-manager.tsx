@@ -209,7 +209,7 @@ export function ChainManager() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground tabular-nums">
+          <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground tabular-nums">
             {t('chains.count', { count: chains.length })}
           </span>
           <ChevronDown className={`size-4 text-muted-foreground transition-transform ${collapsed ? '-rotate-90' : ''}`} />
@@ -271,7 +271,7 @@ export function ChainManager() {
                     <span className="truncate">{chain.name}</span>
                   </span>
                   {/* The id a client sends to pick this chain per request. */}
-                  <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                  <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
                     auto:{chain.name.toLowerCase()}
                   </code>
                   {isActive && (
@@ -281,18 +281,18 @@ export function ChainManager() {
                     </Badge>
                   )}
                   {isProtected && !isActive && (
-                    <span className="text-[11px] text-muted-foreground">{t('chains.default')}</span>
+                    <span className="text-xs text-muted-foreground">{t('chains.default')}</span>
                   )}
                   {chain.auto_include_new_models === 0 && (
                     <Tooltip text={t('chains.curatedHint')}>
-                      <span className="cursor-help text-[11px] text-muted-foreground underline decoration-dotted underline-offset-2">
+                      <span className="cursor-help text-xs text-muted-foreground underline decoration-dotted underline-offset-2">
                         {t('chains.curated')}
                       </span>
                     </Tooltip>
                   )}
                   {parseKeywords(chain.include_keywords).length > 0 && (
                     <Tooltip text={t('chains.rulesSavedHint')}>
-                      <span className="cursor-help rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+                      <span className="cursor-help rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
                         {t('chains.rulesSaved', { words: parseKeywords(chain.include_keywords).join(', ') })}
                       </span>
                     </Tooltip>
@@ -309,7 +309,7 @@ export function ChainManager() {
                     disabled={setStrategy.isPending}
                     title={t('chains.strategyHint')}
                     aria-label={t('chains.strategy')}
-                    className="h-6 cursor-pointer rounded-md border border-input bg-background px-1 text-[11px] text-muted-foreground disabled:opacity-50"
+                    className="h-6 cursor-pointer rounded-md border border-input bg-background px-1 text-xs text-muted-foreground disabled:opacity-50"
                   >
                     <option value="">{t('chains.strategyInherit')}</option>
                     <option value="priority">{t('chains.strategyPriority')}</option>
@@ -434,17 +434,17 @@ export function ChainManager() {
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-xs font-medium">{t('chains.rulesMatches', { count: preview.length })}</span>
                             {preview.slice(0, 8).map(row => (
-                              <code key={row.modelId} className="rounded bg-background px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                              <code key={row.modelId} className="rounded bg-background px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
                                 {row.modelId}
                               </code>
                             ))}
                             {preview.length > 8 && (
-                              <span className="text-[11px] text-muted-foreground">{t('chains.rulesMore', { count: preview.length - 8 })}</span>
+                              <span className="text-xs text-muted-foreground">{t('chains.rulesMore', { count: preview.length - 8 })}</span>
                             )}
                           </div>
                         )
                     )}
-                    <p className="text-[11px] text-muted-foreground">{t('chains.rulesNote')}</p>
+                    <p className="text-xs text-muted-foreground">{t('chains.rulesNote')}</p>
                     {rulesError && <p className="text-xs text-rose-600 dark:text-rose-400">{rulesError}</p>}
                     <div className="flex gap-2">
                       <Button type="submit" size="sm" variant="secondary" className="h-7 px-2 text-xs" disabled={saveRules.isPending}>

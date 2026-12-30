@@ -38,7 +38,7 @@ export function normalizeLocalBaseUrl(raw: string): string {
 
 export async function connectLocalBackend(
   db: Db,
-  input: { baseUrl: string; apiKey?: string; models?: string[] },
+  input: { baseUrl: string; apiKey?: string; models?: string[]; visionModels?: string[] },
 ): Promise<LocalConnectResult> {
   const baseUrl = normalizeLocalBaseUrl(input.baseUrl);
   const apiKey = input.apiKey?.trim() || undefined;
@@ -54,7 +54,7 @@ export async function connectLocalBackend(
   if (ids.length === 0) throw new LocalLaneError('the local backend lists no models; load one first', 409);
 
   const reg = registerCustomModels(db, baseUrl, apiKey, 'Local', undefined,
-    ids.map(modelId => ({ modelId, displayName: null })));
+    ids.map(modelId => ({ modelId, displayName: null, supportsVision: input.visionModels?.includes(modelId) })));
 
   db.transaction(() => {
     const addFallback = db.prepare('INSERT OR IGNORE INTO fallback_config (model_db_id, priority, enabled) VALUES (?, 0, 1)');

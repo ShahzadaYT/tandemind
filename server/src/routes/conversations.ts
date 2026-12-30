@@ -70,10 +70,27 @@ const metaSchema = z.object({
   }).optional(),
 });
 
+// A file sent with a message, as services/attachment-ingest.ts read it. `text` is what the model
+// was given; the bytes and video frames live in playground_attachments and in `images`.
+const fileSchema = z.object({
+  id: z.string().max(100),
+  kind: z.string().max(20),
+  filename: z.string().max(300),
+  sizeBytes: z.number().nonnegative().optional(),
+  estimatedTokens: z.number().nonnegative().optional(),
+  durationSec: z.number().nonnegative().optional(),
+  pageCount: z.number().nonnegative().optional(),
+  frameTimes: z.array(z.number()).max(32).optional(),
+  imageCount: z.number().int().nonnegative().optional(),
+  text: z.string().max(400_000).optional(),
+  truncated: z.boolean().optional(),
+});
+
 const messageSchema = z.object({
   role: z.enum(['user', 'assistant']),
   content: z.string(),
   images: z.array(z.string()).optional(),
+  files: z.array(fileSchema).max(10).optional(),
   isError: z.boolean().optional(),
   reasoning: z.string().optional(),
   meta: metaSchema.optional(),
@@ -122,6 +139,7 @@ interface SummaryRow {
   title: string;
   model: string | null;
   message_count: number | null;
+  kinds: string | null;
   created_at_ms: number;
   updated_at_ms: number;
 }
@@ -223,6 +241,7 @@ conversationsRouter.get('/', (_req: Request, res: Response) => {
            title,
            model,
            json_array_length(messages_json) AS message_count,
+           (SELECT group_concat(DISTINCT json_extract(f.value, '$.kind')) FROM json_each(messages_json) m, json_each(m.value, '$.files') f) AS kinds,
            created_at_ms,
            updated_at_ms
       FROM playground_conversations
@@ -233,6 +252,7 @@ conversationsRouter.get('/', (_req: Request, res: Response) => {
     title: row.title,
     model: row.model,
     messageCount: row.message_count ?? 0,
+    kinds: row.kinds ? row.kinds.split(',') : [],
     createdAt: row.created_at_ms,
     updatedAt: row.updated_at_ms,
   })));

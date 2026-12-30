@@ -342,7 +342,7 @@ function Stat({ icon: Icon, label, value, sub, hint, className }: { icon: Lucide
   const card = (
     <div className="rounded-3xl border bg-card px-4 py-3">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-[11px] text-muted-foreground uppercase tracking-wider">{label}</p>
+        <p className="text-xs text-muted-foreground uppercase tracking-wider">{label}</p>
         <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
           <Icon className="size-3.5" aria-hidden="true" />
         </span>
@@ -350,7 +350,7 @@ function Stat({ icon: Icon, label, value, sub, hint, className }: { icon: Lucide
       <p className={`text-xl font-semibold tabular-nums mt-1 ${className ?? ''}`}>{value}</p>
       {/* Optional second figure, so one card can carry two related numbers
           instead of spending another slot in the summary row. */}
-      {sub ? <p className="text-[11px] text-muted-foreground tabular-nums truncate">{sub}</p> : null}
+      {sub ? <p className="text-xs text-muted-foreground tabular-nums truncate">{sub}</p> : null}
     </div>
   )
   // Same portal tooltip as the routing strategy chips. Opens BELOW the card:
@@ -395,7 +395,7 @@ function formatMs(ms: number): string {
 function DetailField({ label, value, mono }: { label: string; value: React.ReactNode; mono?: boolean }) {
   return (
     <div className="min-w-0">
-      <p className="text-[11px] text-muted-foreground uppercase tracking-wider">{label}</p>
+      <p className="text-xs text-muted-foreground uppercase tracking-wider">{label}</p>
       <p className={`text-sm mt-0.5 break-words ${mono ? 'tabular-nums' : ''}`}>{value}</p>
     </div>
   )
@@ -476,7 +476,7 @@ function RequestDetailDialog({ requestId, onClose }: { requestId: number | null;
 
             {detail.error && (
               <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2">
-                <p className="text-[11px] text-destructive uppercase tracking-wider">{t('analytics.message')}</p>
+                <p className="text-xs text-destructive uppercase tracking-wider">{t('analytics.message')}</p>
                 <p className="text-xs text-destructive/90 mt-1 break-words">{detail.error}</p>
               </div>
             )}
@@ -909,7 +909,7 @@ export default function AnalyticsPage() {
                     { label: t('search.analyticsToday'), value: String(searchStats.today) },
                   ].map(cell => (
                     <div key={cell.label} className="rounded-2xl border px-3 py-2">
-                      <p className="text-[11px] uppercase tracking-wider text-muted-foreground">{cell.label}</p>
+                      <p className="text-xs uppercase tracking-wider text-muted-foreground">{cell.label}</p>
                       <p className="mt-0.5 text-lg font-semibold tabular-nums">{cell.value}</p>
                     </div>
                   ))}

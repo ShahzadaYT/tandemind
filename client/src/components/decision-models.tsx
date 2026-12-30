@@ -51,13 +51,13 @@ function DecisionModelCard({
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-medium">{m.displayName}</span>
             {m.keyCount === 0 && (
-              <span className="text-[10px] rounded-full px-1.5 py-0.5 bg-amber-600/15 text-amber-700 dark:bg-amber-400/15 dark:text-amber-400">
+              <span className="text-xs rounded-full px-1.5 py-0.5 bg-amber-600/15 text-amber-700 dark:bg-amber-400/15 dark:text-amber-400">
                 {t('models.noKey')}
               </span>
             )}
           </div>
-          <div className="truncate font-mono text-[11px] text-muted-foreground">{m.modelId}</div>
-          <div className="truncate text-[11px] text-muted-foreground">
+          <div className="truncate font-mono text-xs text-muted-foreground">{m.modelId}</div>
+          <div className="truncate text-xs text-muted-foreground">
             {/* A custom row also names the format its endpoint is called in
                 (#2148): route and format names, the same in every language. */}
             {[m.platform, m.quotaLabel, m.decisionFormat === 'systemone' ? 'System One' : m.decisionFormat === 'decide' ? '/decide' : null]
@@ -186,7 +186,7 @@ function TryDecision({ models }: { models: DecisionModel[] }) {
               </span>
             )}
             <span className="flex-1" />
-            <span className="font-mono text-[11px] text-muted-foreground">
+            <span className="font-mono text-xs text-muted-foreground">
               {t('decision.tryServedBy', { model: run.data!.model, latency: latency ?? 0 })}
             </span>
           </div>
@@ -232,7 +232,7 @@ export function DecisionModelsView() {
       <div className="space-y-4">
         <p className="text-xs text-muted-foreground">
           {t('decision.endpointHint')}{' '}
-          <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">POST /v1/decisions</code>{' '}
+          <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">POST /v1/decisions</code>{' '}
           {t('decision.notRoutingHint')}
         </p>
 

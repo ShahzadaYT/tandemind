@@ -165,7 +165,7 @@ export function ProxySettingsSection() {
             disabled={saveProxy.isPending || !data}
           />
           {active && enabled && (
-            <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-medium">
+            <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-medium">
               {t('common.active')}
             </span>
           )}
@@ -320,7 +320,7 @@ export function ProxySettingsSection() {
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="text-xs font-medium">{t('keys.modelRoutes')}</p>
-              <p className="text-[11px] text-muted-foreground">{t('keys.modelRoutesHint')}</p>
+              <p className="text-xs text-muted-foreground">{t('keys.modelRoutesHint')}</p>
             </div>
             <Button
               type="button"
@@ -342,7 +342,7 @@ export function ProxySettingsSection() {
                 <span className="text-muted-foreground">{providerLabel(row)}</span>
                 {row.egress?.mode === 'proxy'
                   ? (
-                    <span className="rounded-full px-1.5 py-0.5 text-[10px] bg-sky-100 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300">
+                    <span className="rounded-full px-1.5 py-0.5 text-xs bg-sky-100 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300">
                       {t('models.egressViaProxy', { host: proxyHost(row.egress.proxyUrl) || t('models.egressGlobalProxy') })}
                     </span>
                   )
@@ -364,7 +364,7 @@ export function ProxySettingsSection() {
         </div>
       )}
 
-      <div className="mt-3 text-[11px] text-muted-foreground">
+      <div className="mt-3 text-xs text-muted-foreground">
         <p>
           {t('keys.proxyEnvHintBefore')}<code className="font-mono">PROXY_URL</code>{t('keys.proxyEnvHintAfter')}
         </p>

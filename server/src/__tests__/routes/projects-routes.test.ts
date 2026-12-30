@@ -48,10 +48,11 @@ describe('/api/projects', () => {
 
   it('a command the agent runs cannot see the app\'s keys and tokens', async () => {
     process.env.FAKE_PROVIDER_API_KEY = 'sk-should-not-leak';
-    process.env.HARMLESS_SETTING = 'visible';
+    process.env.LC_HARMLESS = 'visible'; // only names on the allowlist pass (LC_* is one)
+    process.env.HARMLESS_SETTING = 'hidden';
     let n = 0;
     const chat: ChatFn = async () => (n++ === 0
-      ? { content: null, toolCalls: [{ name: 'run_command', args: { command: 'node -e "console.log(String(process.env.FAKE_PROVIDER_API_KEY), String(process.env.ENCRYPTION_KEY), process.env.HARMLESS_SETTING)"' } }] }
+      ? { content: null, toolCalls: [{ name: 'run_command', args: { command: 'node -e "console.log(String(process.env.FAKE_PROVIDER_API_KEY), String(process.env.ENCRYPTION_KEY), process.env.LC_HARMLESS, process.env.HARMLESS_SETTING)"' } }] }
       : { content: 'done', toolCalls: [] });
     try {
       const run = startRun({ task: 't', folder: work }, chat);
@@ -59,8 +60,8 @@ describe('/api/projects', () => {
       expect(answerApproval(run.id, run.steps.find(s => s.status === 'pending')!.id, true)).toBe(true);
       await until(() => run.status === 'done');
       const out = run.steps.find(s => s.tool === 'run_command')!.result!;
-      expect(out).toContain('undefined undefined visible');
+      expect(out).toContain('undefined undefined visible undefined');
       expect(out).not.toContain('sk-should-not-leak');
-    } finally { delete process.env.FAKE_PROVIDER_API_KEY; delete process.env.HARMLESS_SETTING; }
+    } finally { delete process.env.FAKE_PROVIDER_API_KEY; delete process.env.HARMLESS_SETTING; delete process.env.LC_HARMLESS; }
   });
 });

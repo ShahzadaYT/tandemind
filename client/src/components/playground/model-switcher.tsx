@@ -64,10 +64,10 @@ export function ModelSwitcher({
         <span className="flex items-center gap-1.5 text-xs">
           {o.probeStatus === 'working' && <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" title="Verified working" />}
           <span className={`truncate ${o.probeStatus === 'unavailable' ? 'text-muted-foreground' : ''}`}>{o.label}</span>
-          {o.isNew && <span className="shrink-0 rounded bg-primary/10 px-1 py-0.5 text-[9px] font-medium text-primary">New</span>}
+          {o.isNew && <span className="shrink-0 rounded bg-primary/10 px-1 py-0.5 text-xs font-medium text-primary">New</span>}
         </span>
         {(o.sub?.startsWith('On this PC') || o.probeStatus === 'working' || o.probeStatus === 'unavailable') && (
-          <span className="block text-[10px] text-muted-foreground">
+          <span className="block text-xs text-muted-foreground">
             {o.sub?.startsWith('On this PC')
               ? o.sub
               : o.probeStatus === 'working'
@@ -87,12 +87,12 @@ export function ModelSwitcher({
       <DropdownMenuContent align="end" className="max-h-96 w-76 overflow-y-auto">
         {onHubModeChange ? (
           <DropdownMenuGroup>
-            <div role="presentation" className="flex items-center gap-1.5 px-2 py-1 text-[11px] font-medium text-muted-foreground"><Wand2 className="size-3.5" aria-hidden />Auto</div>
+            <div role="presentation" className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground"><Wand2 className="size-3.5" aria-hidden />Auto</div>
             {AUTO_MODES.map(m => (
               <DropdownMenuItem key={m.id || 'smart'} onClick={() => { onHubModeChange(m.id); onPick('auto') }} className="gap-2">
                 <span className="min-w-0 flex-1">
                   <span className="block text-xs font-medium">{m.title}</span>
-                  <span className="block text-[10px] text-muted-foreground">{m.hint}</span>
+                  <span className="block text-xs text-muted-foreground">{m.hint}</span>
                 </span>
                 {value === 'auto' && hubMode === m.id && <Check className="size-3.5 text-primary" aria-label="Selected" />}
               </DropdownMenuItem>
@@ -101,13 +101,13 @@ export function ModelSwitcher({
         ) : (
           <DropdownMenuItem onClick={() => onPick('auto')} className="gap-2">
             <Wand2 className="size-4" aria-hidden />
-            <span className="min-w-0 flex-1"><span className="block text-xs font-medium">Auto</span><span className="block text-[10px] text-muted-foreground">Picks for you</span></span>
+            <span className="min-w-0 flex-1"><span className="block text-xs font-medium">Auto</span><span className="block text-xs text-muted-foreground">Picks for you</span></span>
             {value === 'auto' && <Check className="size-3.5 text-primary" aria-label="Selected" />}
           </DropdownMenuItem>
         )}
         {onRoutingStrategyChange && (
           <div className="px-2 py-1.5" onClick={e => e.stopPropagation()}>
-            <span className="mb-1 block text-[10px] font-medium text-muted-foreground">Work style</span>
+            <span className="mb-1 block text-xs font-medium text-muted-foreground">Work style</span>
             <div role="group" aria-label="Work style" className="grid grid-cols-3 gap-0.5 rounded-md bg-muted p-0.5">
               {WORK_STYLES.map(s => (
                 <button
@@ -115,7 +115,7 @@ export function ModelSwitcher({
                   type="button"
                   aria-pressed={routingStrategy === s.id}
                   onClick={() => onRoutingStrategyChange(s.id)}
-                  className={`min-h-6 rounded px-1.5 text-[11px] transition-colors ${routingStrategy === s.id ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                  className={`min-h-6 rounded px-1.5 text-xs transition-colors ${routingStrategy === s.id ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
                 >
                   {s.label}
                 </button>
@@ -126,14 +126,14 @@ export function ModelSwitcher({
         {local.length > 0 && <>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
-            <div role="presentation" className="flex items-center gap-1.5 px-2 py-1 text-[11px] font-medium text-muted-foreground"><Cpu className="size-3.5" aria-hidden />On this PC</div>
+            <div role="presentation" className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground"><Cpu className="size-3.5" aria-hidden />On this PC</div>
             {local.map(row)}
           </DropdownMenuGroup>
         </>}
         {cloud.length > 0 && <>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
-            <div role="presentation" className="flex items-center gap-1.5 px-2 py-1 text-[11px] font-medium text-muted-foreground"><Cloud className="size-3.5" aria-hidden />Cloud</div>
+            <div role="presentation" className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground"><Cloud className="size-3.5" aria-hidden />Cloud</div>
             {cloud.map(row)}
           </DropdownMenuGroup>
         </>}

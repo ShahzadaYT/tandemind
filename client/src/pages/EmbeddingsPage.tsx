@@ -132,9 +132,9 @@ function SortableProviderRow({
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="text-sm font-medium">{p.platform}</span>
-          <span className="truncate font-mono text-[11px] text-muted-foreground">{p.modelId}</span>
+          <span className="truncate font-mono text-xs text-muted-foreground">{p.modelId}</span>
           {p.keyCount === 0 && (
-            <span className="text-[10px] rounded-full px-1.5 py-0.5 bg-amber-600/15 text-amber-700 dark:bg-amber-400/15 dark:text-amber-400">
+            <span className="text-xs rounded-full px-1.5 py-0.5 bg-amber-600/15 text-amber-700 dark:bg-amber-400/15 dark:text-amber-400">
               {t('models.noKey')}
             </span>
           )}
@@ -144,14 +144,14 @@ function SortableProviderRow({
               the same endpoint disagree. */}
           {p.inputType && (
             <span
-              className="text-[10px] rounded-full px-1.5 py-0.5 bg-muted text-muted-foreground font-mono"
+              className="text-xs rounded-full px-1.5 py-0.5 bg-muted text-muted-foreground font-mono"
               title={t('embeddings.inputTypeTitle')}
             >
               {p.inputType}
             </span>
           )}
         </div>
-        <div className="text-[11px] text-muted-foreground/70">
+        <div className="text-xs text-muted-foreground/70">
           {[p.quotaLabel, limitBadges].filter(Boolean).join(' · ')}
         </div>
       </div>
@@ -337,22 +337,22 @@ export default function EmbeddingsPage() {
                 <div className="flex items-baseline justify-between gap-4 mb-3 flex-wrap">
                   <div className="flex items-baseline gap-2.5 min-w-0">
                     <Link to={`/models/embeddings/${encodeURIComponent(f.family)}`} className="text-sm font-medium font-mono truncate hover:underline">{f.family}</Link>
-                    <span className="text-[10px] rounded-full px-1.5 py-0.5 bg-muted text-muted-foreground tabular-nums">
+                    <span className="text-xs rounded-full px-1.5 py-0.5 bg-muted text-muted-foreground tabular-nums">
                       {f.dimensions}d
                     </span>
                     {f.maxInputTokens && (
-                      <span className="text-[11px] text-muted-foreground/70 tabular-nums">
+                      <span className="text-xs text-muted-foreground/70 tabular-nums">
                         {t('embeddings.tokMax', { tokens: formatTokens(f.maxInputTokens) })}
                       </span>
                     )}
                     {f.family === defaultFamily ? (
-                      <span className="text-[10px] rounded-full px-1.5 py-0.5 bg-foreground text-background font-medium">
+                      <span className="text-xs rounded-full px-1.5 py-0.5 bg-foreground text-background font-medium">
                         {t('embeddings.defaultBadge')}
                       </span>
                     ) : (
                       <button
                         onClick={() => setLocalDefault(f.family)}
-                        className="text-[11px] text-muted-foreground hover:text-foreground underline decoration-dotted underline-offset-2 transition-colors"
+                        className="text-xs text-muted-foreground hover:text-foreground underline decoration-dotted underline-offset-2 transition-colors"
                       >
                         {t('embeddings.makeDefault')}
                       </button>

@@ -1,11 +1,11 @@
 // Chat > Agent: client side of /api/agent (server/src/services/agent.ts).
-import { apiFetch } from './api'
+import { API_BASE, apiFetch, getToken } from './api'
 
 export type RunStatus = 'running' | 'waiting' | 'done' | 'stopped' | 'limit' | 'error'
 
 /** When the chosen model hits a limit: ask to continue on a cloud model, just do it, or stop. */
 export type CloudHelp = 'ask' | 'auto' | 'off'
-export const DEFAULT_MAX_STEPS = 25
+export const DEFAULT_MAX_STEPS = 50
 export const MAX_STEPS_CAP = 200
 export const CLOUD_HELP_KEY = 'agent.cloudHelp'
 export const MAX_STEPS_KEY = 'agent.maxSteps'
@@ -70,8 +70,17 @@ export interface AgentStep {
   route?: import('@/components/route-line').RouteInfo
   /** run_command: approving it runs it so it can only change files in the working folder */
   protected?: boolean
+  /** this may be allowed for good in this folder */
+  canAlways?: 'command' | 'files'
+  always?: boolean
+  /** final: what the steps of the job really show */
+  proof?: { ok: boolean; text: string }[]
   result?: string
 }
+
+export interface AgentFile { id: string; name: string; kind: string }
+/** A photo or clip an extension made, or is making. */
+export interface AgentResult { n: number; state: 'waiting' | 'done' | 'failed'; kind?: 'image' | 'video'; name?: string; error?: string; model?: string; review?: { state: 'looking' | 'done'; problems?: string[] } }
 
 export interface AgentRun {
   id: string
@@ -90,28 +99,53 @@ export interface AgentRun {
   changed?: string[]
   /** the person approved guarded tools for this session */
   sessionApproved?: boolean
+  /** what the person attached to this message */
+  files?: AgentFile[]
   undone?: boolean
+  /** the agent's own list of steps for a longer job */
+  plan?: { text: string; done: boolean }[]
+  /** what this job taught, offered as a skill */
+  lesson?: { state: 'thinking' | 'offered' | 'saved' | 'dismissed' | 'nothing'; name?: string; description?: string; body?: string; replaces?: string; why?: string }
   steps: AgentStep[]
 }
 
-export interface AgentThread { id: string; title: string; folder: string; updatedAt: number }
+export interface AgentThread { id: string; title: string; folder: string; updatedAt: number; /** It stopped to ask the person something. */ waiting?: boolean }
 export const listAgentThreads = () => apiFetch<AgentThread[]>('/api/agent/threads')
 export const getAgentThread = (id: string) => apiFetch<{ runs: AgentRun[] }>(`/api/agent/threads/${id}`)
 export const deleteAgentThread = (id: string) => apiFetch<{ success: boolean }>(`/api/agent/threads/${id}`, { method: 'DELETE' })
 
 export const isActive = (s: RunStatus) => s === 'running' || s === 'waiting'
 
-export const startAgentRun = (body: { task: string; folder: string; model?: string; mode?: string; maxSteps?: number; allowWeb?: boolean; skills?: string[]; followUp?: string; cloudHelp?: CloudHelp }) =>
+export const startAgentRun = (body: { task: string; folder: string; model?: string; mode?: string; maxSteps?: number; allowWeb?: boolean; skills?: string[]; followUp?: string; cloudHelp?: CloudHelp; files?: { id: string; name: string }[] }) =>
   apiFetch<AgentRun>('/api/agent/runs', { method: 'POST', body: JSON.stringify(body) })
 export const getAgentRun = (id: string) => apiFetch<AgentRun>(`/api/agent/runs/${id}`)
-export const approveAgentStep = (id: string, stepId: number, approve: boolean, unprotected = false, session = false) =>
-  apiFetch<{ success: boolean }>(`/api/agent/runs/${id}/approve`, { method: 'POST', body: JSON.stringify({ stepId, approve, ...(unprotected ? { unprotected } : {}), ...(session ? { session } : {}) }) })
+export const approveAgentStep = (id: string, stepId: number, approve: boolean, unprotected = false, session = false, always = false) =>
+  apiFetch<{ success: boolean }>(`/api/agent/runs/${id}/approve`, { method: 'POST', body: JSON.stringify({ stepId, approve, ...(unprotected ? { unprotected } : {}), ...(session ? { session } : {}), ...(always ? { always } : {}) }) })
 export const undoAgentRun = (id: string) =>
   apiFetch<{ restored: string[]; skipped: string[] }>(`/api/agent/runs/${id}/undo`, { method: 'POST', body: '{}' })
+export const learnFromRun = (id: string) => apiFetch(`/api/agent/runs/${id}/learn`, { method: 'POST' })
+export const answerAgentLesson = (id: string, save: boolean) =>
+  apiFetch(`/api/agent/runs/${id}/lesson`, { method: 'POST', body: JSON.stringify({ save }) })
 export const stopAgentRun = (id: string) =>
   apiFetch<{ success: boolean }>(`/api/agent/runs/${id}/stop`, { method: 'POST', body: '{}' })
 
+export const getAgentResults = (id: string) => apiFetch<{ results: AgentResult[] }>(`/api/agent/runs/${id}/results`)
+export const judgeAgentResult = (id: string, n: number, verdict: 'used' | 'changed') =>
+  apiFetch<{ success: boolean }>(`/api/agent/runs/${id}/results/${n}/verdict`, { method: 'POST', body: JSON.stringify({ verdict }) })
+export async function agentMedia(path: string): Promise<Blob> {
+  const token = getToken()
+  const res = await fetch(`${API_BASE}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+  if (!res.ok) throw new Error('That file is no longer on this PC')
+  return res.blob()
+}
+
 export const FOLDER_KEY = 'agent.folder'
+
+/** The questions of a helper step, whatever shape the model sent them in. */
+export const helperQuestions = (s: AgentStep): string[] => {
+  const q = s.args?.questions
+  return (Array.isArray(q) ? q : [q]).filter((x): x is string => typeof x === 'string')
+}
 
 /** One line a person can read: what the step does. */
 export function describeStep(s: AgentStep): string {
@@ -125,10 +159,21 @@ export function describeStep(s: AgentStep): string {
     case 'use_cloud': return 'Hand over to a cloud model'
     case 'send_to_cloud': return 'Use a cloud model with your files'
     case 'run_command': return `Run: ${String(a.command ?? '?')}`
+    case 'start_program': return `Start and keep running: ${String(a.command ?? '?')}`
+    case 'read_program': return a.wait_for ? `Wait for “${String(a.wait_for)}”` : 'See what the program says'
+    case 'stop_program': return 'Stop the program'
+    case 'view_image': return `Look at ${String(a.path ?? '?')}`
+    case 'look_back': return `Look back at ${a.step ? `step ${String(a.step)}` : `“${String(a.query ?? '?')}”`}`
+    case 'helper': return `Ask ${a.where === 'cloud' ? 'the cloud' : 'a helper on this PC'}: ${helperQuestions(s).join(' | ') || '?'}`
     case 'read_file': return `Read ${String(a.path ?? '?')}`
     case 'list_folder': return `List ${String(a.path ?? '.')}`
     case 'web_search': return `Search the web: ${String(a.query ?? '?')}`
     case 'fetch_url': return `Fetch ${String(a.url ?? '?')}`
+    case 'find_tool': return `Look for a tool: ${String(a.query ?? '?')}`
+    case 'read_skill_file': return `Open the skill ${String(a.skill ?? '?')}`
+    case 'recall': return `Look in memory: ${String(a.query ?? '?')}`
+    case 'remember': return `Remember: ${String(a.text ?? '?')}`
+    case 'project_notes': return a.add ? `Project file: ${String(a.add)}` : `Project file: remove "${String(a.remove ?? '?')}"`
     default:
       if (s.tool?.startsWith('ext_')) return `Extension ${s.tool.slice(4)} ${JSON.stringify(s.args ?? {})}`
       return s.tool ?? s.kind

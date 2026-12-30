@@ -30,7 +30,7 @@ export function ProblemReportRow() {
         </div>
         <Button size="sm" variant="outline" disabled={state.phase === 'busy'} onClick={() => void copy()}>Copy problem report</Button>
       </div>
-      {state.phase === 'show' && <textarea readOnly value={state.text} rows={8} aria-label="Problem report" className="mt-2 w-full rounded-lg border bg-muted p-2 font-mono text-[11px]" />}
+      {state.phase === 'show' && <textarea readOnly value={state.text} rows={8} aria-label="Problem report" className="mt-2 w-full rounded-lg border bg-muted p-2 font-mono text-xs" />}
     </div>
   )
 }

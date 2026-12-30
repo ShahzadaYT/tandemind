@@ -211,6 +211,18 @@ describe('distinct model_not_found hops short-circuit the platform within one re
     expect(state.skipModels.size).toBe(3);
   });
 
+  it('keeps a platform that answered this week, and rests each missing model for about an hour', () => {
+    getDb().prepare("INSERT INTO requests (platform, model_id, key_id, status, input_tokens, output_tokens, latency_ms) VALUES (?, 'x', ?, 'success', 1, 1, 1)").run(PLATFORM, keyA);
+    try {
+      const state = newFallbackState();
+      for (const m of models.slice(0, 3)) recordRetryableFailure(routeFor(m, keyA), notFoundErr(), state);
+      expect(state.skipPlatforms.has(PLATFORM)).toBe(false);
+      expect(state.skipModels.size).toBe(3);
+      const left = getDb().prepare('SELECT max(expires_at_ms) - ? AS ms FROM rate_limit_cooldowns WHERE platform = ? AND key_id = ?').get(Date.now(), PLATFORM, keyA) as { ms: number };
+      expect(left.ms).toBeGreaterThan(50 * 60_000);
+    } finally { getDb().prepare('DELETE FROM requests WHERE platform = ?').run(PLATFORM); }
+  });
+
   it('misses on sibling keys of the same platform tally together (the catalog is shared)', () => {
     const state = newFallbackState();
     recordRetryableFailure(routeFor(models[0], keyA), notFoundErr(), state);

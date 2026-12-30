@@ -107,7 +107,7 @@ export function HistoryTab({ onResume, onRename, onDelete, activeId }: {
                   {hit.snippet && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">…{hit.snippet}…</p>}
                   {hit.models.length > 0 && (
                     <div className="mt-1.5 flex flex-wrap gap-1" aria-label="Models that answered">
-                      {hit.models.map(m => <span key={m} title={m} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">{shortModel(m)}</span>)}
+                      {hit.models.map(m => <span key={m} title={m} className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{shortModel(m)}</span>)}
                     </div>
                   )}
                 </div>

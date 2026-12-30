@@ -54,7 +54,7 @@ function CapUsageBar({ label, used, cap }: { label: string; used: number; cap: n
       : 'bg-primary/60'
   return (
     <div className="space-y-1">
-      <div className="flex items-baseline justify-between gap-2 text-[11px] text-muted-foreground">
+      <div className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
         <span>{label}</span>
         <span className={usage.overWarning ? 'font-medium text-foreground' : undefined}>
           {t('keys.capUsagePercent', { used: used.toLocaleString(), cap: cap.toLocaleString(), pct: pctShown })}
@@ -71,7 +71,7 @@ function CapUsageBar({ label, used, cap }: { label: string; used: number; cap: n
         <div className={`h-full rounded-full ${tone}`} style={{ width: `${Math.min(100, pctShown)}%` }} />
       </div>
       {usage.overWarning && (
-        <p className={`text-[11px] ${usage.fraction >= 1 ? 'text-destructive' : 'text-amber-600 dark:text-amber-500'}`}>
+        <p className={`text-xs ${usage.fraction >= 1 ? 'text-destructive' : 'text-amber-600 dark:text-amber-500'}`}>
           {usage.fraction >= 1 ? t('keys.capExhaustedWarning') : t('keys.capWarning80')}
         </p>
       )}
@@ -180,7 +180,7 @@ export function EditKeyDialog({
             <div className="space-y-1.5">
               <Label className="text-xs">{t('keys.platform')}</Label>
               <Input value={provider?.label ?? apiKey.platform} readOnly className="bg-muted/30" />
-              <p className="text-[11px] text-muted-foreground">{t('keys.editPlatformLocked')}</p>
+              <p className="text-xs text-muted-foreground">{t('keys.editPlatformLocked')}</p>
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs" htmlFor="edit-key-label">{t('keys.label')}</Label>
@@ -208,7 +208,7 @@ export function EditKeyDialog({
                 {speechFlow ? 'keySecret' : needsAccountId ? t('keys.apiToken') : t('keys.customApiKey')}
               </Label>
               {!apiKey.keyless && (
-                <code className="font-mono text-[11px] text-muted-foreground">{apiKey.maskedKey}</code>
+                <code className="font-mono text-xs text-muted-foreground">{apiKey.maskedKey}</code>
               )}
             </div>
             {needsAccountId && (
@@ -231,7 +231,7 @@ export function EditKeyDialog({
               aria-invalid={attempted && Boolean(credentialError)}
             />
             {attempted && <FieldError error={credentialError} />}
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {apiKey.platform === 'hfspaces' ? t('keys.spacesTokenHint') : apiKey.keyless ? t('keys.keyOptionalHint') : t('keys.editCredentialHint')}
             </p>
           </div>
@@ -241,13 +241,13 @@ export function EditKeyDialog({
               <Label className="text-xs" htmlFor="edit-key-proxy">{t('keys.keyProxyLabel')}</Label>
               {apiKey.maskedProxyUrl && (
                 <div className="flex min-w-0 items-center gap-2">
-                  <code className={`truncate font-mono text-[11px] text-muted-foreground${clearProxy ? ' line-through' : ''}`}>
+                  <code className={`truncate font-mono text-xs text-muted-foreground${clearProxy ? ' line-through' : ''}`}>
                     {apiKey.maskedProxyUrl}
                   </code>
                   <button
                     type="button"
                     onClick={() => setClearProxy(c => !c)}
-                    className="shrink-0 text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                    className="shrink-0 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                   >
                     {clearProxy ? t('keys.keyProxyUndo') : t('common.remove')}
                   </button>
@@ -263,7 +263,7 @@ export function EditKeyDialog({
               placeholder="socks5://user:pass@host:1080"
               className="font-mono text-xs"
             />
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {clearProxy && !proxyUrl.trim() ? t('keys.keyProxyRemoved') : t('keys.keyProxyHint')}
             </p>
           </div>
@@ -271,7 +271,7 @@ export function EditKeyDialog({
           {/* Monthly budget (#1158) stays one collapsed line; it opens by
               default only when a cap is already set, so a cap is never hidden. */}
           <details className="group" open={Boolean(apiKey.monthlyRequestCap || apiKey.monthlyTokenCap) || undefined}>
-            <summary className="cursor-pointer select-none text-[11px] text-muted-foreground hover:text-foreground">
+            <summary className="cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground">
               {apiKey.monthlyUsage
                 ? t('keys.monthlyUsageLine', {
                     requests: apiKey.monthlyUsage.requests.toLocaleString(),
@@ -305,7 +305,7 @@ export function EditKeyDialog({
                 />
               </div>
             </div>
-            <p className="mt-1.5 text-[11px] text-muted-foreground">{t('keys.capEditHint')}</p>
+            <p className="mt-1.5 text-xs text-muted-foreground">{t('keys.capEditHint')}</p>
             {apiKey.monthlyUsage && (apiKey.monthlyRequestCap || apiKey.monthlyTokenCap) ? (
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 <CapUsageBar

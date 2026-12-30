@@ -188,7 +188,7 @@ function BackupsPanel() {
                   else next.add(table)
                   setSelected(next)
                 }}
-                className={`inline-flex h-6 items-center rounded-4xl border px-2 font-mono text-[11px] transition-colors ${
+                className={`inline-flex h-6 items-center rounded-4xl border px-2 font-mono text-xs transition-colors ${
                   isOn ? 'border-ring bg-muted' : 'border-border hover:bg-muted/50'
                 }`}
               >
@@ -222,7 +222,7 @@ function BackupsPanel() {
                 <li key={item.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-mono text-xs">{item.filename}</div>
-                    <div className="mt-0.5 text-[11px] text-muted-foreground">
+                    <div className="mt-0.5 text-xs text-muted-foreground">
                       {new Date(item.createdAt).toLocaleString()} · {formatBytes(item.filesize)} ·{' '}
                       {item.isFull ? t('backups.full') : t('backups.tablesCount', { count: item.tables.length })}
                     </div>
@@ -272,7 +272,7 @@ function BackupsPanel() {
                 <Button variant="ghost" size="xs" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>
                   {t('backups.prevPage')}
                 </Button>
-                <span className="text-[11px] text-muted-foreground">{page} / {totalPages}</span>
+                <span className="text-xs text-muted-foreground">{page} / {totalPages}</span>
                 <Button variant="ghost" size="xs" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>
                   {t('backups.nextPage')}
                 </Button>
@@ -322,7 +322,7 @@ function AutoBackupForm({ schedule, onSaved }: { schedule: BackupSchedule | null
       <div className="flex items-center justify-between gap-4">
         <div>
           <h3 className="text-xs font-medium">{t('backups.autoTitle')}</h3>
-          <p className="text-[11px] text-muted-foreground mt-0.5">{t('backups.autoHint')}</p>
+          <p className="text-xs text-muted-foreground mt-0.5">{t('backups.autoHint')}</p>
         </div>
         <Switch size="sm" checked={enabled} onCheckedChange={setEnabled} aria-label={t('backups.autoTitle')} />
       </div>
@@ -346,7 +346,7 @@ function AutoBackupForm({ schedule, onSaved }: { schedule: BackupSchedule | null
           />
         </div>
       </div>
-      <p className="text-[11px] text-muted-foreground">{t('backups.pathHint')}</p>
+      <p className="text-xs text-muted-foreground">{t('backups.pathHint')}</p>
 
       <Button
         size="sm"

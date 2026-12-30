@@ -373,6 +373,19 @@ describe('playground conversations', () => {
     });
   });
 
+  it('keeps the files of a message, and the list says which kinds a chat holds', async () => {
+    const files = [{ id: 'f1', kind: 'document', filename: 'note.txt', sizeBytes: 12, estimatedTokens: 3, text: 'plum' }, { id: 'f2', kind: 'video', filename: 'a.mp4', durationSec: 8, frameTimes: [0, 4], imageCount: 2 }];
+    const created = await create({ messages: [{ ...USER_TURN, files, images: [PNG_URI] }, ASSISTANT_TURN] });
+    const back = await request(app, 'GET', `/api/conversations/${created.id}`, { token: dashToken });
+    expect(back.body.messages[0]).toMatchObject({ files, images: [PNG_REF] });
+    await create({ messages: [USER_TURN] });
+    const list = await request(app, 'GET', '/api/conversations', { token: dashToken });
+    const kinds = Object.fromEntries((list.body as { id: number; kinds: string[] }[]).map(c => [c.id, c.kinds]));
+    expect([...kinds[created.id]!].sort()).toEqual(['document', 'video']);
+    expect(Object.values(kinds).filter(k => k.length === 0)).toHaveLength(1);
+    expect((await request(app, 'POST', '/api/conversations', { token: dashToken, body: { messages: [{ ...USER_TURN, files: Array(11).fill(files[0]) }] } })).status).toBe(400);
+  });
+
   describe('auth', () => {
     it('requires a dashboard session on every method', async () => {
       const created = await create();

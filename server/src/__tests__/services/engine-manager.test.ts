@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
@@ -11,7 +11,7 @@ vi.hoisted(() => { process.env.LOCALHUB_ENGINE_PORT = '31496'; });
 
 import { createApp } from '../../app.js';
 import { getDb, getSetting, getUnifiedApiKey, initDb, setSetting } from '../../db/index.js';
-import { checkIdle, engineState, loadModel, setExtraFolders, setIdleMinutes, unloadModel, useLocalModel } from '../../services/engine.js';
+import { cardLent, checkIdle, engineState, fitCard, lendCard, loadModel, lookAtCard, setCardReaderForTests, setExtraFolders, setIdleMinutes, useCardAnyway, unloadModel, useLocalModel } from '../../services/engine.js';
 
 function gguf(): Buffer {
   const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
@@ -48,6 +48,129 @@ beforeAll(() => {
 });
 afterEach(async () => { await unloadModel(getDb()); fs.rmSync(spawns, { force: true }); });
 afterAll(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+
+describe('a render borrows the card', () => {
+  const request = (body: object, headers: Record<string, string> = {}) => Object.assign(openResponse(), { req: { headers, body } });
+  const say = (content: string) => ({ messages: [{ role: 'user', content }] });
+  afterEach(async () => { await lendCard(getDb(), 0); setSetting('hub_route_pref', 'local-first'); });
+
+  it('private words wait and get the model back, ordinary words go on to the cloud', async () => {
+    await ready('Alpha-Chat');
+    await lendCard(getDb(), 60);
+    expect(engineState().status).toBe('idle');
+    const plain = request(say('What is a good name for a bakery?'));
+    expect(await useLocalModel(getDb(), plain, undefined)).toBeUndefined();
+    expect((plain as any).hubNote).toBe('pc-busy');
+    expect(engineState().status).toBe('idle');
+    let done = false;
+    const secret = request(say('Keep this private: my diary'));
+    const waiting = useLocalModel(getDb(), secret, undefined).then(() => { done = true; });
+    await new Promise(r => setTimeout(r, 600));
+    expect(done).toBe(false);
+    await lendCard(getDb(), 0);
+    await waiting;
+    expect(engineState().status).toBe('ready');
+    expect((secret as any).req.headers['x-hub-mode']).toBe('private');
+    secret.emit('close');
+  });
+
+  it('Private waits for every message, and a loan that nobody extends runs out', async () => {
+    await ready('Alpha-Chat');
+    setSetting('hub_route_pref', 'local-only');
+    await lendCard(getDb(), 1);
+    expect(cardLent()).toBe(true);
+    const res = request(say('Hello'));
+    await useLocalModel(getDb(), res, undefined);
+    res.emit('close');
+    expect(engineState().status).toBe('ready');
+  });
+
+  it('a message forced to the cloud under Local only is refused at once, render or not', async () => {
+    setSetting('hub_route_pref', 'local-only');
+    await lendCard(getDb(), 60);
+    const t0 = Date.now();
+    await expect(useLocalModel(getDb(), request(say('Hello'), { 'x-hub-mode': 'cloud' }), undefined)).rejects.toThrow(/Local only is on/);
+    expect(Date.now() - t0).toBeLessThan(500);
+  });
+
+  it('lets a running answer finish first', async () => {
+    await ready('Alpha-Chat');
+    const res = request(say('Hello'));
+    await useLocalModel(getDb(), res, undefined);
+    const lending = lendCard(getDb(), 60);
+    await new Promise(r => setTimeout(r, 300));
+    expect(engineState().status).toBe('ready');
+    res.emit('close');
+    await lending;
+    expect(engineState().status).toBe('idle');
+  });
+
+  describe('a program that never asks', () => {
+    let load = 0;
+    beforeEach(() => { load = 0; setCardReaderForTests(async () => ({ users: [{ pid: 4242, name: 'SomeGame', load }], othersMiB: 9000, freeMiB: 3000 })); });
+    afterEach(() => setCardReaderForTests(null));
+    const look = async (n = 3) => { for (let i = 0; i < n; i++) await lookAtCard(getDb()); };
+
+    it('gets the card after the running answer, and the screen says who has it', async () => {
+      await ready('Alpha-Chat');
+      const res = request(say('Hello'));
+      await useLocalModel(getDb(), res, undefined);
+      load = 95;
+      await look();
+      expect(engineState()).toMatchObject({ status: 'ready', card: { by: 'SomeGame' } });
+      res.emit('close');
+      await until(() => engineState().status === 'idle');
+      expect(engineState().status).toBe('idle');
+      const plain = request(say('What is a good name for a bakery?'));
+      await useLocalModel(getDb(), plain, undefined);
+      expect((plain as any).hubNote).toBe('pc-busy');
+    });
+
+    it('a private message waits before the model is loaded on top of it, until the person says use it anyway', async () => {
+      await unloadModel(getDb());
+      setSetting('hub_last_model', 'alpha-chat');
+      load = 95;
+      let done = false;
+      const secret = request(say('Keep this private: my diary'));
+      const waiting = useLocalModel(getDb(), secret, 'local/alpha-chat').then(() => { done = true; });
+      await until(() => !!engineState().card);
+      await new Promise(r => setTimeout(r, 500));
+      expect(done).toBe(false);
+      expect(engineState()).toMatchObject({ status: 'idle', card: { by: 'SomeGame' } });
+      expect(useCardAnyway()).toBe(true);
+      await waiting;
+      expect(engineState().status).toBe('ready');
+      secret.emit('close');
+    }, 15_000);
+  });
+
+  it('starts the load again when a render took the card in the middle of it', async () => {
+    await unloadModel(getDb());
+    const res = request(say('Keep this private: my diary'));
+    const waiting = useLocalModel(getDb(), res, 'local/alpha-chat');
+    while (engineState().status !== 'loading') await new Promise(r => setTimeout(r, 1));
+    await lendCard(getDb(), 60);
+    expect(engineState().status).toBe('idle');
+    await new Promise(r => setTimeout(r, 400));
+    await lendCard(getDb(), 0);
+    await waiting;
+    expect(engineState().status).toBe('ready');
+    res.emit('close');
+  });
+
+  it('puts as many experts on the card as fit, keeps the cache, and never parks more than the person chose', () => {
+    const moe = { id: 'm', name: 'm', path: 'none.gguf', sizeMiB: 15679, layers: 41, maxContext: 262144, moe: true } as any;
+    const saved = { context: 32768, settings: { kv: 'q8_0' as const, moeCpuLayers: 41, moeCacheMiB: 2000 } };
+    const roomy = fitCard(moe, saved, 14500);
+    const tight = fitCard(moe, saved, 10000);
+    expect(roomy).toMatchObject({ ceiling: saved.settings, settings: { kv: 'q8_0', moeCacheMiB: 2000 } });
+    expect(roomy.settings!.moeCpuLayers).toBeLessThan(tight.settings!.moeCpuLayers!);
+    expect(tight.settings!.moeCpuLayers).toBeLessThan(41);
+    expect(fitCard(moe, saved, 5000)).toBe(saved);
+    const plain = { context: 32768, settings: { kv: 'q8_0' as const } };
+    expect(fitCard(moe, plain, 14500)).toBe(plain);
+  });
+});
 
 describe('model manager', () => {
   it('starts the engine again when it dies after it was ready, but not forever', async () => {

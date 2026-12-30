@@ -17,6 +17,7 @@ import { applyDeclarativeConfigFromEnv } from './services/declarative-config.js'
 import { restoreDbBackupIfNeeded, startDbBackupPump } from './lib/db-backup.js';
 import { startBackupScheduler } from './services/backups.js';
 import { startRetentionSweep } from './services/request-retention.js';
+import { settleOldRuns } from './services/agent-store.js';
 import { startSchedules } from './services/schedules.js';
 import { ensureBuiltInSearch } from './services/search.js';
 import { userCount } from './services/auth.js';
@@ -99,6 +100,7 @@ async function main() {
     // logged request, so an idle server still prunes (server_logs, quota
     // observations and the other bounded logs).
     startRetentionSweep(scheduler);
+    settleOldRuns();
     startSchedules(scheduler, Number(PORT));
     ensureBuiltInSearch();
 

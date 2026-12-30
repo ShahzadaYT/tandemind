@@ -45,6 +45,17 @@ describe('local lane', () => {
     expect(n.n).toBe(1);
   });
 
+  it('marks a local model as able to see pictures when it is started with a picture reader', async () => {
+    discover.mockResolvedValue([{ id: 'local-a', ownedBy: null }, { id: 'local-b', ownedBy: null }]);
+    const db = getDb();
+    const vision = () => db.prepare("SELECT model_id, supports_vision AS v FROM models WHERE platform = 'custom' ORDER BY model_id").all();
+    await connectLocalBackend(db, { baseUrl: 'http://127.0.0.1:8888/v1' });
+    expect(vision()).toEqual([{ model_id: 'local-a', v: 0 }, { model_id: 'local-b', v: 0 }]);
+    // The same model started again, now with its picture reader: the saved row has to follow.
+    await connectLocalBackend(db, { baseUrl: 'http://127.0.0.1:8888/v1', visionModels: ['local-a'] });
+    expect(vision()).toEqual([{ model_id: 'local-a', v: 1 }, { model_id: 'local-b', v: 0 }]);
+  });
+
   it('refuses a public URL (that is a cloud provider, not the local lane)', async () => {
     await expect(connectLocalBackend(getDb(), { baseUrl: 'https://api.example.com/v1' }))
       .rejects.toBeInstanceOf(LocalLaneError);

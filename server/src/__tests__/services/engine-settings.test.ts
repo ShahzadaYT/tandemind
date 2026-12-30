@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 vi.hoisted(() => { process.env.LOCALHUB_ENGINE_PORT = '31485'; });
 
 import { getDb, initDb } from '../../db/index.js';
-import { engineState, ensureLoaded, loadModel, measuredFor, normalizeSettings, planLoad, readGgufMeta, scanModels, setExtraFolders, suggestSettings, unloadModel, type GgufModel } from '../../services/engine.js';
+import { engineState, ensureLoaded, savedChoice, loadModel, measuredFor, normalizeSettings, planLoad, readGgufMeta, scanModels, setExtraFolders, suggestSettings, unloadModel, type GgufModel } from '../../services/engine.js';
 
 const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
 const u64 = (n: number) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
@@ -104,6 +104,21 @@ describe('suggestSettings', () => {
     expect(s.notes.join(' ')).toContain('stay in RAM');
   });
 
+  it('caches busy experts on the graphics card when the engine can and RAM is free', () => {
+    const s = suggestSettings(big, 40960, 13000, 16000, true);
+    expect(s.settings).toEqual({ kv: 'q8_0', moeCpuLayers: 40, moeCacheMiB: 4000 });
+    expect(s.plan.fits).toBe(true);
+    expect(s.plan.neededMiB).toBeLessThan(10000);
+    expect(suggestSettings(big, 40960, s.plan.neededMiB - 1, 16000, true).settings.moeCacheMiB).toBe(2000); // less room: a smaller cache
+  });
+
+  it('does not use the expert cache without RAM to spare, or on an engine that lacks it', () => {
+    expect(suggestSettings(big, 40960, 13000, 13000, true).settings.moeCacheMiB).toBeUndefined();
+    expect(suggestSettings(big, 40960, 13000, 32000, false).settings.moeCacheMiB).toBeUndefined();
+    expect(suggestSettings(denseBig, 8192, 6000, 32000, true).settings.moeCacheMiB).toBeUndefined();
+    expect(normalizeSettings({ moeCacheMiB: 4000 })).toEqual({}); // nothing in RAM to cache
+  });
+
   it('warns when the RAM for that is not free', () => {
     const s = suggestSettings(big, 40960, 12000, 3000);
     expect(s.ramOk).toBe(false);
@@ -133,7 +148,11 @@ describe('loading with settings', () => {
     await unloadModel(getDb());
     fs.rmSync(argsLog);
     expect(await ensureLoaded(getDb(), 'moe-chat', log, 10_000)).toBe(true);
-    expect(args()[0]).toContain('--n-cpu-moe 6');
+    expect(args()[0]).toContain('-ctk q8_0');
+    expect(args()[0]).toContain('-t 4');
+    // The card has room for all of it now, so nothing waits in RAM; the person's own number is still what is remembered.
+    expect(args()[0]).not.toContain('--n-cpu-moe');
+    expect(savedChoice('moe-chat').settings?.moeCpuLayers).toBe(6);
   });
 
   it('refuses when the parts kept on the CPU need more RAM than is free', async () => {

@@ -4,6 +4,7 @@ import { SquarePen, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ConfirmButton } from '@/components/confirm-button'
 import { AgentPanel } from '@/components/playground/agent-panel'
+import { useChatCommands } from '@/lib/chat-commands'
 import { toast } from '@/lib/toast'
 import { deleteAgentThread, getAgentThread, listAgentThreads, type AgentRunSettings } from '@/lib/agent'
 
@@ -42,6 +43,7 @@ export function AgentWorkspace({
     gcTime: 0,
   })
   const show = (id: string | null) => { remember(id); setActive(id); setOpen(o => ({ id, n: o.n + 1 })) }
+  useChatCommands(c => { if (c.do === 'agent') show(c.id) })
   const onThread = (id: string | null) => {
     remember(id); setActive(id)
     if (!id) setOpen(o => ({ id: null, n: o.n }))
@@ -65,7 +67,7 @@ export function AgentWorkspace({
           {threads.map(t => (
             <li key={t.id} className={`group flex items-center rounded-md ${t.id === active ? 'bg-muted' : 'hover:bg-muted/50'}`}>
               <button type="button" aria-current={t.id === active || undefined} title={`${t.title}\n${t.folder}`} onClick={() => show(t.id)} className="min-h-8 min-w-0 flex-1 truncate rounded-md px-2 text-start text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                {t.title}
+                {t.waiting && <span className="me-1.5 rounded bg-amber-500 px-1.5 py-0.5 text-xs font-medium text-black">Needs you</span>}{t.title}
               </button>
               <ConfirmButton size="icon-sm" armedSize="sm" className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100" aria-label={`Delete ${t.title}`} title="Delete" onConfirm={() => void remove(t.id)}><Trash2 className="size-3.5" /></ConfirmButton>
             </li>

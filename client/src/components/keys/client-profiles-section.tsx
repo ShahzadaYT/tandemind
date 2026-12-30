@@ -128,10 +128,10 @@ export function ClientProfilesSection() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-medium truncate">{p.name}</span>
-                      <code className="font-mono text-[11px] text-muted-foreground">{p.maskedKey}</code>
+                      <code className="font-mono text-xs text-muted-foreground">{p.maskedKey}</code>
                     </div>
                     {p.systemPrompt && (
-                      <p className="text-[11px] text-muted-foreground truncate mt-0.5">{p.systemPrompt}</p>
+                      <p className="text-xs text-muted-foreground truncate mt-0.5">{p.systemPrompt}</p>
                     )}
                   </div>
                   <Switch

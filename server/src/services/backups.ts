@@ -92,7 +92,8 @@ export function isExcludedTable(name: string): boolean {
 }
 
 function isBackupableTable(name: string): boolean {
-  return !isInternalTable(name) && !isExcludedTable(name);
+  // The memory search index is rebuilt from `memories` on restore; its tables cannot be written directly.
+  return !isInternalTable(name) && !isExcludedTable(name) && !name.startsWith('memories_fts');
 }
 
 /** Every table a dump may contain, in a stable order. */
@@ -566,6 +567,7 @@ export function restoreBackup(db: Db, id: number): RestoreResult {
       for (const t of triggers) db.exec(`DROP TRIGGER "${t.name}"`);
       db.exec(sql);
       for (const t of triggers) db.exec(t.sql);
+      if (header.tables.includes('memories')) db.exec("INSERT INTO memories_fts(memories_fts) VALUES ('rebuild')");
     })();
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);

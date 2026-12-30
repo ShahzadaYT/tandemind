@@ -4,7 +4,7 @@
 // inconclusiveness (verdict preserved), and the kill switch.
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
-import { initDb, getDb } from '../../db/index.js';
+import { initDb, getDb, getSetting, setSetting } from '../../db/index.js';
 import {
   selectProbeCandidates,
   probeModel,
@@ -12,6 +12,7 @@ import {
   runModelProbePass,
   resetModelProbeState,
   startModelProbe,
+  runDailyProbe,
   stopModelProbe,
   MODEL_PROBE_STALE_MS,
 } from '../../services/model-probe.js';
@@ -190,11 +191,11 @@ describe('probe pass', () => {
 });
 
 describe('kill switch and lifecycle', () => {
-  it('is off by default: the scheduler does not start without MODEL_PROBE_ENABLED=1', () => {
+  it('only the daily test is scheduled without MODEL_PROBE_ENABLED=1', () => {
     delete process.env.MODEL_PROBE_ENABLED;
     const scheduler = { every: vi.fn(() => () => undefined) };
     startModelProbe(scheduler as any);
-    expect(scheduler.every).not.toHaveBeenCalled();
+    expect(scheduler.every.mock.calls.map((c: any[]) => c[2].name)).toEqual(['model-probe-daily']);
     stopModelProbe();
   });
 
@@ -202,9 +203,45 @@ describe('kill switch and lifecycle', () => {
     process.env.MODEL_PROBE_ENABLED = '1';
     const scheduler = { every: vi.fn(() => () => undefined) };
     startModelProbe(scheduler as any);
-    expect(scheduler.every).toHaveBeenCalledTimes(1);
-    expect(scheduler.every.mock.calls[0][0]).toBe(30 * 60 * 1000);
+    expect(scheduler.every).toHaveBeenCalledTimes(2);
+    expect(scheduler.every.mock.calls[1][0]).toBe(30 * 60 * 1000);
     delete process.env.MODEL_PROBE_ENABLED;
     stopModelProbe();
+  });
+});
+
+describe('the daily test at start', () => {
+  const T = Date.parse('2026-12-30T08:00:00Z');
+  const label = (id: string) => (getDb().prepare('SELECT status FROM model_probe_status WHERE model_id = ?').get(id) as { status: string } | undefined)?.status;
+  beforeEach(() => { setSetting('model_probe_daily_at', '0'); setSetting('model_probe_daily', 'on'); setSetting('hub_route_pref', 'local-first'); });
+  const chat = vi.fn(async (c: ProbeCandidate) => {
+    if (c.modelId === 'gone') throw new Error('API error 404: Not Found');
+    if (c.modelId === 'busy') throw Object.assign(new Error('API error 429: Too Many Requests'), { status: 429 });
+    if (c.modelId === 'silent') throw new Error('request timed out');
+    return {};
+  });
+
+  it('tests everything that is on, once a day: gone and silent are marked, busy is not', async () => {
+    addModel(1, 'good'); addModel(2, 'gone'); addModel(3, 'busy'); addModel(4, 'silent'); addModel(5, 'mine-off', { enabled: 0 });
+    expect((await runDailyProbe({ chat, now: T }))!.probed).toHaveLength(4);
+    expect(['good', 'gone', 'busy', 'silent', 'mine-off'].map(label)).toEqual(['working', 'unavailable', undefined, 'unavailable', undefined]);
+    expect(await runDailyProbe({ chat, now: T + 3600_000 })).toBeNull();
+    expect(await runDailyProbe({ chat, now: T + 24 * 3600_000 })).not.toBeNull();
+  });
+
+  it('does nothing when switched off, under Local only, or for models of volunteers and this PC', async () => {
+    addModel(1, 'good');
+    setSetting('model_probe_daily', 'off'); expect(await runDailyProbe({ chat, now: T })).toBeNull();
+    setSetting('model_probe_daily', 'on'); setSetting('hub_route_pref', 'local-only'); expect(await runDailyProbe({ chat, now: T })).toBeNull();
+    setSetting('hub_route_pref', 'local-first');
+    for (const p of ['aihorde', 'custom']) { getDb().prepare('UPDATE models SET platform = ?').run(p); getDb().prepare('UPDATE api_keys SET platform = ?').run(p); expect(await runDailyProbe({ chat, now: T })).toBeNull(); }
+  });
+
+  it('without internet marks nothing and tries again in an hour', async () => {
+    addModel(1, 'good');
+    await runDailyProbe({ chat: async () => { throw new Error('fetch failed'); }, now: T });
+    expect(label('good')).toBeUndefined();
+    expect(Number(getSetting('model_probe_daily_at'))).toBeLessThan(T);
+    expect(await runDailyProbe({ chat, now: T + 61 * 60_000 })).not.toBeNull();
   });
 });

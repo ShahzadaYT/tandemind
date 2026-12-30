@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest'
 // its routing.
 const here = path.dirname(fileURLToPath(import.meta.url))
 const app = readFileSync(path.join(here, 'App.tsx'), 'utf8')
-const playground = readFileSync(path.join(here, 'pages/PlaygroundPage.tsx'), 'utf8')
+const playground = readFileSync(path.join(here, 'pages/ChatPage.tsx'), 'utf8')
 
 describe('app shell heights', () => {
   it('pins full-bleed routes to the viewport, padded routes to the document', () => {
@@ -29,10 +29,10 @@ describe('app shell heights', () => {
     // the content size its ancestors again, which is the original bug by
     // another route.
     expect(app).toContain("'flex min-h-0 flex-1 flex-col'")
-    expect(playground).toContain('flex min-h-0 flex-1 overflow-hidden')
+    expect(playground).toContain('relative flex min-h-0 flex-1 overflow-hidden')
   })
 
-  it('keeps /playground in the full-bleed set', () => {
-    expect(app).toMatch(/FULL_BLEED_ROUTES = new Set\(\[[^\]]*'\/playground'[^\]]*\]\)/)
+  it('keeps the chat and the agent in the full-bleed set', () => {
+    expect(app).toMatch(/FULL_BLEED_ROUTES = new Set\(\['\/', '\/agent'[^\]]*\]\)/)
   })
 })

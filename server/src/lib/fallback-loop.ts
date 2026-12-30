@@ -373,6 +373,15 @@ export function newFallbackState(): FallbackState {
 // (NavyAI: 24 models tried in one session, 0 ok, #1218). 3 keeps one fluke
 // removal from condemning a provider.
 export const MODEL_NOT_FOUND_PLATFORM_LIMIT = 3;
+/** How long a model that answered "not found" rests: free models go away without notice, and each try costs seconds. */
+export const MODEL_GONE_COOLDOWN_MS = 60 * 60_000;
+
+/** This provider gave an answer in the past week: a few of its models are gone, its list as a whole is not broken. */
+function answeredLately(platform: string): boolean {
+  try {
+    return !!getDb().prepare("SELECT 1 FROM requests WHERE platform = ? AND status = 'success' AND created_at >= datetime('now', '-7 days') LIMIT 1").get(platform);
+  } catch { return false; }
+}
 
 // Milliseconds until the next UTC midnight — when most providers' daily free
 // allocations reset. Floored at one minute so a hit seconds before midnight
@@ -598,7 +607,7 @@ export function recordRetryableFailure(route: RouteResult, err: any, state: Fall
     const seen = state.modelNotFoundPlatforms.get(route.platform) ?? new Set<number>();
     seen.add(route.modelDbId);
     state.modelNotFoundPlatforms.set(route.platform, seen);
-    if (seen.size >= MODEL_NOT_FOUND_PLATFORM_LIMIT) {
+    if (seen.size >= MODEL_NOT_FOUND_PLATFORM_LIMIT && !answeredLately(route.platform)) {
       state.skipPlatforms.add(route.platform);
     }
   }
@@ -716,6 +725,7 @@ export function recordRetryableFailure(route: RouteResult, err: any, state: Fall
   // Also benches the key across the platform for an account verdict (a
   // suspended plan, a shared-wallet empty 402): see applyCooldownForError.
   const decision = applyCooldownForError(route, err, state.skipKeys);
+  if (isModelNotFoundError(err) && !route.endpointScope) setCooldown(route.platform, route.modelId, route.keyId, MODEL_GONE_COOLDOWN_MS, 'heuristic');
   // A truncated stream (200 + partial SSE, no [DONE]/finish_reason) on the
   // SAME route repeatedly is a sick edge, not bad luck — but a single one is
   // common enough on flaky free gateways that benching on first sight would

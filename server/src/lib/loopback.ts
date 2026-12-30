@@ -43,3 +43,25 @@ export const isLoopbackRequest = (req: {
   // module cannot parse, such as an address carrying a port) is refused.
   return forwarded === '' || isLoopbackAddress(forwarded);
 };
+
+/** 10/8, 172.16/12 and 192.168/16: the addresses home routers hand out. */
+export const isHomeAddress = (value: string | undefined): boolean => {
+  let address = (value ?? '').trim();
+  if (address.startsWith('::ffff:')) address = address.slice(7);
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(address);
+  if (!m) return false;
+  const [a, b, c, d] = m.slice(1).map(Number) as [number, number, number, number];
+  if ([a, b, c, d].some(n => n > 255)) return false;
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+};
+
+/**
+ * This PC, or, once "Use from other devices at home" is on (desktop/src/main.ts sets
+ * TANDEMIND_HOME_NETWORK), a device on the home network connecting directly. Anything that
+ * came through a proxy does not count: a tunnel or reverse proxy at home would otherwise
+ * open the app to whoever it serves.
+ */
+export const isTrustedDevice = (req: Parameters<typeof isLoopbackRequest>[0]): boolean =>
+  isLoopbackRequest(req) || (process.env.TANDEMIND_HOME_NETWORK === '1'
+    && isHomeAddress(req.socket?.remoteAddress)
+    && !req.headers['x-forwarded-for'] && !req.headers['forwarded'] && !req.headers['x-real-ip']);

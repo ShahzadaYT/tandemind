@@ -1,6 +1,7 @@
 // Routing/model-table domain types and pure helpers, extracted from
 // FallbackPage so the Models page, the per-model detail page, and the command
 // palette share one module instead of importing from a page component.
+import type { ProbeStatus } from '@/lib/probe-words'
 import type { ModelEgress } from './model-egress'
 
 export interface FallbackEntry {
@@ -32,7 +33,8 @@ export interface FallbackEntry {
   contextWindow?: number | null
   supportsVision: boolean
   supportsTools: boolean
-  probeStatus?: 'working' | 'unavailable' | null
+  probeStatus?: ProbeStatus
+  probeError?: string | null
   probeLatencyMs?: number | null
   isNew?: boolean
   source?: 'catalog' | 'custom' | 'discovered'

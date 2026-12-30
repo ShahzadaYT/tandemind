@@ -98,6 +98,13 @@ vi.mock('../../../server/src/services/request-retention.js', () => ({
   }),
 }));
 
+vi.mock('../../../server/src/services/agent-store.js', () => ({
+  settleOldRuns: vi.fn(() => {
+    calls.push('settleOldRuns');
+    return 0;
+  }),
+}));
+
 vi.mock('../../../server/src/services/schedules.js', () => ({
   startSchedules: vi.fn(() => {
     calls.push('startSchedules');
@@ -207,6 +214,7 @@ describe('desktop server boot sequence (#949)', () => {
       'startCustomModelSync',
       'startBuiltinModelDiscovery',
       'startRetentionSweep',
+      'settleOldRuns',
       'startSchedules',
       'ensureBuiltInSearch',
       'startWakeDetect',
@@ -227,7 +235,7 @@ describe('desktop server boot sequence (#949)', () => {
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/\/\/[^\n]*/g, '');
     const steps = new Set(
-      [...withoutComments.matchAll(/\b((?:install|start|cleanup|restore|load)[A-Z]\w*)\(/g)].map((m) => m[1]),
+      [...withoutComments.matchAll(/\b((?:install|start|cleanup|restore|load|settle)[A-Z]\w*)\(/g)].map((m) => m[1]),
     );
     // Env-gated (FREEAPI_DB_BACKUP_*): a GUI-launched packaged app inherits no
     // shell environment, so these can never activate on desktop. loadConfig()

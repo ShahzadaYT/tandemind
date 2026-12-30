@@ -88,7 +88,7 @@ function TryFreeCloud() {
     onSuccess: () => { void qc.invalidateQueries() },
   })
   return (
-    <div className="mb-8 rounded-md border bg-card p-4">
+    <div className="mb-5 border-b pb-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-semibold">Try free cloud models, no key needed</h2>
@@ -130,7 +130,7 @@ export function FreeProviders() {
   return (
     <>
     <TryFreeCloud />
-    <section className="mb-8" aria-labelledby="free-providers-title">
+    <section className="mb-5" aria-labelledby="free-providers-title">
       <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 id="free-providers-title" className="text-sm font-semibold">Add a free provider</h2>

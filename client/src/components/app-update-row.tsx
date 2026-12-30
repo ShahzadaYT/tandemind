@@ -1,27 +1,22 @@
 import { useState } from 'react'
-import { apiFetch } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { ConfirmButton } from '@/components/confirm-button'
 import { Switch } from '@/components/ui/switch'
-import { autoCheckEnabled, setAutoCheck } from '@/components/update-banner'
+import { RELEASES_URL, autoCheckEnabled, setAutoCheck, useAppUpdate } from '@/lib/app-update'
 
-// Settings > General: check for a newer Tandemind and install it. Nothing runs until pressed.
-interface Check { current: number; latest: number; tag: string; newer: boolean }
-type State = { phase: 'idle' | 'checking' | 'installing' } | { phase: 'result'; check: Check } | { phase: 'error'; message: string }
-
+// Settings > General: which version this is, and one button to get the newest.
 export function AppUpdateRow() {
-  const [state, setState] = useState<State>({ phase: 'idle' })
   const [auto, setAuto] = useState(autoCheckEnabled)
-  const why = (e: unknown) => (e instanceof Error ? e.message : String(e))
-  const check = () => {
-    setState({ phase: 'checking' })
-    apiFetch<Check>('/api/app-update').then(c => setState({ phase: 'result', check: c }), e => setState({ phase: 'error', message: why(e) }))
-  }
-  const install = () => {
-    setState({ phase: 'installing' })
-    apiFetch('/api/app-update/install', { method: 'POST' }).catch(e => setState({ phase: 'error', message: why(e) }))
-  }
-  const busy = state.phase === 'checking' || state.phase === 'installing'
+  const { check: { data, error: checkError, isFetching, refetch }, phase, percent, error, install } = useAppUpdate(false)
+  const version = (window as { __FREEAPI_VERSION__?: string | null }).__FREEAPI_VERSION__ ?? data?.current
+  const problem = error || (!isFetching && checkError ? checkError.message : '')
+  const status = phase === 'downloading' ? `Downloading ${data?.latest ?? 'the new version'} from GitHub: ${percent}%`
+    : phase === 'installing' ? 'Installing. Tandemind closes and opens again by itself.'
+    : isFetching ? 'Checking…'
+    : problem ? problem
+    : data?.newer ? `Version ${data.latest} is ready to install.`
+    : data ? 'This is the newest version.'
+    : 'Check GitHub for a newer version.'
   return (
     <>
     <label className="flex items-center justify-between gap-6 py-4">
@@ -33,18 +28,13 @@ export function AppUpdateRow() {
     </label>
     <div className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
       <div className="min-w-0">
-        <p className="text-sm font-medium">Updates</p>
-        <p className={`mt-0.5 text-xs ${state.phase === 'error' ? 'text-destructive' : 'text-muted-foreground'}`} role="status">
-          {state.phase === 'idle' && 'Get the newest Tandemind from your releases.'}
-          {state.phase === 'checking' && 'Checking…'}
-          {state.phase === 'installing' && 'Downloading. The installer opens by itself and restarts Tandemind.'}
-          {state.phase === 'error' && state.message}
-          {state.phase === 'result' && (state.check.newer ? `Build ${state.check.latest} is available. You have ${state.check.current}.` : `You are up to date (build ${state.check.current}).`)}
-        </p>
+        <p className="text-sm font-medium">Tandemind{version ? ` ${version}` : ''}</p>
+        <p className={`mt-0.5 text-xs ${problem && phase === 'idle' && !isFetching ? 'text-destructive' : 'text-muted-foreground'}`} role="status">{status}</p>
+        <a href={RELEASES_URL} target="_blank" rel="noreferrer noopener" className="mt-1 inline-block text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground">What's new</a>
       </div>
-      {state.phase === 'result' && state.check.newer
-        ? <ConfirmButton size="sm" onConfirm={install}>Update now</ConfirmButton>
-        : <Button size="sm" variant="outline" disabled={busy} onClick={check}>Check for updates</Button>}
+      {data?.newer
+        ? <ConfirmButton size="sm" variant="default" confirmLabel="Restart and update?" disabled={phase !== 'idle'} onConfirm={install}>Update now</ConfirmButton>
+        : <Button size="sm" variant="outline" disabled={isFetching} onClick={() => void refetch()}>Check for updates</Button>}
     </div>
     </>
   )

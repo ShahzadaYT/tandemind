@@ -284,6 +284,8 @@ register(new OpenAICompatProvider({
   baseUrl: 'https://integrate.api.nvidia.com/v1',
   forceSingleToolCall: true,
   timeoutMs: 180_000,
+  // Its /models list is public: any key looks fine there.
+  publicModelList: true,
 }));
 
 // Mistral - OpenAI-compatible
@@ -298,6 +300,8 @@ register(new OpenAICompatProvider({
   platform: 'openrouter',
   name: 'OpenRouter',
   baseUrl: 'https://openrouter.ai/api/v1',
+  // Its /models list is public: any key looks fine there. This one needs the key.
+  validateUrl: 'https://openrouter.ai/api/v1/key',
   extraHeaders: {
     'HTTP-Referer': 'http://localhost:3001',
     'X-Title': 'Tandemind',

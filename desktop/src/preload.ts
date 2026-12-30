@@ -48,6 +48,14 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
   });
 }
 
+// "Use on your phone": read it with this PC's addresses, or change who gets in.
+contextBridge.exposeInMainWorld('__TANDEMIND_HOME_NETWORK__', {
+  get: () => ipcRenderer.invoke('localhub:get-home-network'),
+  set: (on: boolean) => ipcRenderer.invoke('localhub:set-home-network', on),
+  setOpen: (open: boolean) => ipcRenderer.invoke('localhub:set-home-open', open),
+  networkSettings: () => ipcRenderer.invoke('localhub:open-network-settings'),
+});
+
 // "Choose folder" for the agent's working folder. Only ever returns the path the
 // person picked in the system dialog, or null if they cancelled.
 // The Capture button: a picture of each screen and open window, only while its dialog asks.

@@ -1,3 +1,4 @@
+import type { ProbeStatus } from '@/lib/probe-words'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
@@ -26,7 +27,7 @@ interface FallbackEntry {
   /** Reasoning knobs this row is known to honor; absent when none (#2028). */
   reasoning?: ReasoningControl
   keyCount: number
-  probeStatus?: 'working' | 'unavailable' | null
+  probeStatus?: ProbeStatus
   probeLatencyMs?: number | null
   isNew?: boolean
 }

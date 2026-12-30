@@ -65,19 +65,19 @@ describe('tray per platform (#1353)', () => {
 });
 
 describe('opening the dashboard at launch (#1353)', () => {
-  it('opens it once on a first Windows launch', () => {
-    expect(shouldOpenDashboardOnLaunch('win32', { trayBuilt: true, welcomedBefore: false })).toBe(true);
-    expect(shouldOpenDashboardOnLaunch('win32', { trayBuilt: true, welcomedBefore: true })).toBe(false);
+  it('opens it on every Windows start except the one at sign-in', () => {
+    expect(shouldOpenDashboardOnLaunch('win32', { trayBuilt: true, startedAtSignIn: false })).toBe(true);
+    expect(shouldOpenDashboardOnLaunch('win32', { trayBuilt: true, startedAtSignIn: true })).toBe(false);
   });
 
   it('leaves macOS and Linux launching quietly into the tray', () => {
-    expect(shouldOpenDashboardOnLaunch('darwin', { trayBuilt: true, welcomedBefore: false })).toBe(false);
-    expect(shouldOpenDashboardOnLaunch('linux', { trayBuilt: true, welcomedBefore: false })).toBe(false);
+    expect(shouldOpenDashboardOnLaunch('darwin', { trayBuilt: true, startedAtSignIn: false })).toBe(false);
+    expect(shouldOpenDashboardOnLaunch('linux', { trayBuilt: true, startedAtSignIn: false })).toBe(false);
   });
 
   it('always opens it when the tray could not be built, since nothing else is visible', () => {
     for (const platform of ['win32', 'darwin', 'linux'] as const) {
-      expect(shouldOpenDashboardOnLaunch(platform, { trayBuilt: false, welcomedBefore: true })).toBe(true);
+      expect(shouldOpenDashboardOnLaunch(platform, { trayBuilt: false, startedAtSignIn: true })).toBe(true);
     }
   });
 });

@@ -20,6 +20,7 @@ import { startModelProbe } from '../../server/src/services/model-probe.js';
 import { startCustomModelSync } from '../../server/src/services/custom-model-sync.js';
 import { startBuiltinModelDiscovery } from '../../server/src/services/builtin-model-discovery.js';
 import { startRetentionSweep } from '../../server/src/services/request-retention.js';
+import { settleOldRuns } from '../../server/src/services/agent-store.js';
 import { startSchedules } from '../../server/src/services/schedules.js';
 import { ensureBuiltInSearch } from '../../server/src/services/search.js';
 import { startBackupScheduler, createBackup } from '../../server/src/services/backups.js';
@@ -29,10 +30,10 @@ import { loadCacheFromDb } from '../../server/src/services/cache.js';
 import { startWakeDetect } from '../../server/src/lib/wake-detect.js';
 import { installProcessSafetyNet } from '../../server/src/lib/process-safety-net.js';
 import { installLogRedaction } from '../../server/src/lib/log-redaction.js';
-import { desktopSessionToken } from '../../server/src/services/auth.js';
+import { desktopSessionToken, endDesktopSessions } from '../../server/src/services/auth.js';
 import { NodeScheduler } from '../../server/src/lib/scheduler.js';
 
-export { getDb, getUnifiedApiKey, isAutoUpdateCheckEnabled };
+export { getDb, getUnifiedApiKey, isAutoUpdateCheckEnabled, endDesktopSessions };
 export { onApprovalNeeded } from '../../server/src/services/agent.js';
 
 // Desktop updater → a full dump before an update installs, listed on the
@@ -202,6 +203,8 @@ export async function startServer(opts: StartOptions): Promise<ServerHandle> {
   // Timed log/analytics retention, same as server/src/index.ts: a menu-bar app
   // left running with no proxied requests would otherwise never prune.
   startRetentionSweep(scheduler);
+  // Before the schedules start new ones: nothing can still be running from last time.
+  settleOldRuns();
   startSchedules(scheduler, port);
   ensureBuiltInSearch();
   // Post-sleep recovery — the menu-bar app on a laptop is the canonical

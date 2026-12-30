@@ -49,15 +49,15 @@ export function trayMenuOffersPopover(platform: NodeJS.Platform): boolean {
   return tray.leftClick !== 'popover' || tray.menu === 'attached';
 }
 
-// Windows tucks new tray icons into the overflow flyout, so a first launch can
-// look like nothing happened at all (#1353). Open the dashboard once there so
-// the user sees the app is up; after that the tray is the way in. A tray that
+// Windows tucks tray icons into the overflow flyout, so a launch into the tray looks
+// like nothing happened (#1353), also after an update or a restart from Settings.
+// Every start opens the window there, except the one Windows does at sign-in. A tray that
 // failed to build leaves no other visible entry point, so that case opens it
 // on every platform and every launch.
 export function shouldOpenDashboardOnLaunch(
   platform: NodeJS.Platform,
-  opts: { trayBuilt: boolean; welcomedBefore: boolean },
+  opts: { trayBuilt: boolean; startedAtSignIn: boolean },
 ): boolean {
   if (!opts.trayBuilt) return true;
-  return platform === 'win32' && !opts.welcomedBefore;
+  return platform === 'win32' && !opts.startedAtSignIn;
 }

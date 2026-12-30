@@ -9,7 +9,6 @@ import { ErrorBoundary } from '@/components/error-boundary'
 import { AppSidebar, MenuButton } from '@/components/shell/app-sidebar'
 import { Toaster } from '@/components/toaster'
 import { ModelsTabs, ActivityTabs } from '@/components/section-tabs'
-import { FreeProviders } from '@/components/free-providers'
 import { NewBuildPrompt } from '@/components/new-build-prompt'
 import { I18nProvider, useI18n } from '@/i18n'
 import { useConversations } from '@/hooks/use-conversations'
@@ -174,7 +173,7 @@ function App() {
                       <Route path="/models/overview" element={<><ModelsTabs /><HomePage /></>} />
                       <Route path="/models" element={<Navigate to="/models/local" replace />} />
                       <Route path="/models/local" element={<><ModelsTabs /><LocalModels /></>} />
-                      <Route path="/models/cloud" element={<><ModelsTabs /><FreeProviders /><KeysPage /></>} />
+                      <Route path="/models/cloud" element={<><ModelsTabs /><KeysPage /></>} />
                       <Route path="/models/chat" element={<><ModelsTabs /><FallbackPage /></>} />
                       <Route path="/models/chat/:id" element={<ModelDetailPage />} />
                       <Route path="/models/fusion" element={<Navigate to="/models/local" replace />} />

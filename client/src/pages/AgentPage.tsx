@@ -45,7 +45,7 @@ export default function AgentPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <TopWorkspaceBar models={models} inspector={inspector.open} onInspector={inspector.toggle} />
-      <div role="tablist" aria-label="Agent sections" onKeyDown={onKeys} className="flex shrink-0 gap-1 overflow-x-auto border-b px-3 sm:px-4">
+      <div role="tablist" aria-label="Agent sections" onKeyDown={onKeys} className="flex shrink-0 gap-1 overflow-x-auto [scrollbar-width:none] border-b px-3 sm:px-4">
         {TABS.map(([id, label]) => (
           <button key={id} type="button" role="tab" id={`agent-tab-${id}`} aria-selected={tab === id} aria-controls="agent-tabpanel" tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}
             className="-mb-px inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 border-transparent px-2.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-selected:border-primary aria-selected:font-medium aria-selected:text-foreground">

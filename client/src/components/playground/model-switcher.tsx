@@ -1,3 +1,4 @@
+import type { ProbeStatus } from '@/lib/probe-words'
 import { Check, ChevronDown, Cloud, Cpu, Wand2 } from 'lucide-react'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -10,7 +11,7 @@ export interface SwitcherOption {
   value: string
   label: string
   sub?: string
-  probeStatus?: 'working' | 'unavailable' | null
+  probeStatus?: ProbeStatus
   probeLatencyMs?: number | null
   isNew?: boolean
 }
@@ -28,7 +29,7 @@ const WORK_STYLES = [
   { id: 'reliable', label: 'Long work' },
 ] as const
 
-function probeRank(s?: 'working' | 'unavailable' | null): number {
+function probeRank(s?: ProbeStatus): number {
   return s === 'working' ? 0 : s === 'unavailable' ? 2 : 1
 }
 

@@ -29,9 +29,9 @@ const workflow = yaml.load(readFileSync(join(repoRoot, '.github/workflows/deskto
 
 describe('Windows electron-builder metadata and config', () => {
   it('sets PE metadata fields without hardcoding publisherName for unsigned builds', () => {
-    expect(ebConfig.productName).toBe('FreeLLMAPI');
+    expect(ebConfig.productName).toBe('Tandemind');
     expect(ebConfig.copyright).toMatch(/Copyright/);
-    expect(pkg.author?.name).toBe('Tash Ahmed');
+    expect(pkg.author?.name).toBe('Tandemind');
     expect(pkg.description).toMatch(/^[\x20-\x7E]+$/);
     expect(ebConfig.win.requestedExecutionLevel).toBe('asInvoker');
     expect(ebConfig.win.signAndEditExecutable).toBe(true);

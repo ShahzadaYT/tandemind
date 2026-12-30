@@ -1673,3 +1673,31 @@ describe('max_completion_tokens remapping for reasoning models (#2056)', () => {
     expect(bodies[1].tool_choice).toBe('required');
   });
 });
+
+describe('a provider whose model list is public', () => {
+  const provider = new OpenAICompatProvider({ platform: 'nvidia', name: 'NVIDIA NIM', baseUrl: 'https://nim.test/v1', publicModelList: true });
+  const answers = (...chat: number[]) => {
+    const asked: string[] = [];
+    vi.spyOn(global, 'fetch').mockImplementation(async (url: any, init: any) => {
+      if (String(url).endsWith('/models')) return new Response(JSON.stringify({ data: ['embed-1', 'a', 'b', 'c', 'd'].map(id => ({ id })) }));
+      asked.push(JSON.parse(init.body).model);
+      return new Response('{"detail":"Authorization failed"}', { status: chat.shift() ?? 500 });
+    });
+    return asked;
+  };
+
+  it('is only healthy when the key gets past a real chat request', async () => {
+    const asked = answers(400);
+    expect(await provider.validateKey('good')).toBe(true);
+    expect(asked).toEqual(['a']);
+  });
+  it('calls a key bad when three chat models refuse it', async () => {
+    const asked = answers(403, 403, 403);
+    expect(await provider.validateKey('bad')).not.toBe(true);
+    expect(asked).toEqual(['a', 'b', 'c']);
+  });
+  it('does not blame the key for one closed or retired model', async () => {
+    answers(410, 403, 422);
+    expect(await provider.validateKey('good')).toBe(true);
+  });
+});

@@ -26,7 +26,12 @@ const show = async (el: React.ReactElement, answers: (url: string, method?: stri
   await act(async () => { root.render(<MemoryRouter><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{el}</QueryClientProvider></MemoryRouter>) })
   await wait()
 }
-const press = async (name: string) => { await act(async () => { [...box.querySelectorAll('button')].find(b => b.textContent?.trim() === name)!.click() }); await wait() }
+const press = async (name: string) => {
+  // A busy PC needs longer than one wait to show the button.
+  for (let i = 0; i < 25 && ![...box.querySelectorAll('button')].some(b => b.textContent?.trim() === name); i++) await wait()
+  await act(async () => { [...box.querySelectorAll('button')].find(b => b.textContent?.trim() === name)!.click() })
+  await wait()
+}
 
 it('says who has the card and lets the person go first', async () => {
   await show(<LoadingModel />, () => ({ state: { status: 'idle', card: { by: 'ComfyUI', since: Date.now() - 60_000, usualSec: 300, waiting: 1 } } }))

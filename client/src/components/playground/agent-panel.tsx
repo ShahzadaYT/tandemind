@@ -20,6 +20,7 @@ import { useStagedFiles } from '@/hooks/use-staged-files'
 import { apiFetch } from '@/lib/api'
 import { useChatCommands } from '@/lib/chat-commands'
 import { estimateTokens, toMessageFile } from '@/lib/chat-files'
+import { copyText } from '@/lib/clipboard'
 import { appendDictation } from '@/lib/transcription'
 import { toast } from '@/lib/toast'
 import { shortModel } from '@/lib/history'
@@ -157,9 +158,10 @@ const TOOL_ICON: Record<string, LucideIcon> = {
 function CopyButton({ text }: { text: string }) {
   const [done, setDone] = useState(false)
   const copy = () => {
-    navigator.clipboard.writeText(text)
-      .then(() => { setDone(true); window.setTimeout(() => setDone(false), 1500) })
-      .catch(() => toast.error('Could not copy it'))
+    void copyText(text).then(ok => {
+      if (!ok) return void toast.error('Could not copy it')
+      setDone(true); window.setTimeout(() => setDone(false), 1500)
+    })
   }
   return (
     <Button size="xs" variant="ghost" className="text-muted-foreground" onClick={copy}>

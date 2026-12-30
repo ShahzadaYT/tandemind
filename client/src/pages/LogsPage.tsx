@@ -68,20 +68,23 @@ function LogRow({
   entry,
   expanded,
   onToggleExpand,
+  narrow,
   expandLabel,
   collapseLabel,
 }: {
   entry: LogEntry
   expanded: boolean
   onToggleExpand: () => void
+  narrow: boolean
   expandLabel: string
   collapseLabel: string
 }) {
-  const long = isLongMessage(entry.message)
+  const clamp = narrow ? 90 : undefined
+  const long = isLongMessage(entry.message, clamp)
   return (
     <div
       data-log-level={entry.level}
-      className="flex items-start gap-2 rounded-lg px-2 py-1 font-mono text-xs leading-relaxed hover:bg-muted/40"
+      className="flex flex-wrap items-start gap-x-2 rounded-lg px-2 py-1 max-sm:py-2 sm:flex-nowrap font-mono text-xs leading-relaxed hover:bg-muted/40"
     >
       <span className="shrink-0 tabular-nums text-muted-foreground">{formatLogTime(entry.ts)}</span>
       <Badge
@@ -90,9 +93,9 @@ function LogRow({
       >
         {entry.level}
       </Badge>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 max-sm:basis-full sm:flex-1">
         {(entry.source || entry.provider || entry.model || entry.event || entry.requestId) && (
-          <span className="me-1.5 inline-flex flex-wrap items-center gap-1 align-top">
+          <span className="me-1.5 inline-flex flex-wrap items-center gap-1 align-top max-sm:hidden">
             {entry.source && <Chip>{entry.source}</Chip>}
             {entry.provider && <Chip>{entry.provider}</Chip>}
             {entry.model && <Chip>{entry.model}</Chip>}
@@ -101,7 +104,7 @@ function LogRow({
           </span>
         )}
         <span className="whitespace-pre-wrap wrap-break-word">
-          {long && !expanded ? clampMessage(entry.message) : entry.message}
+          {long && !expanded ? clampMessage(entry.message, clamp) : entry.message}
         </span>
         {long && (
           <button
@@ -149,7 +152,11 @@ export default function LogsPage() {
   // dropped rather than pollute the tail the user is now watching.
   const streamRef = useRef(0)
   const listRef = useRef<HTMLDivElement>(null)
-  const endRef = useRef<HTMLDivElement>(null)
+  // On a phone: only the newest lines, with a button for more.
+  const [narrow] = useState(() => window.innerWidth < 640)
+  const [shown, setShown] = useState(30)
+  // Only the list moves: scrollIntoView also pulled the whole page down, past its own title.
+  const toEnd = () => listRef.current?.scrollTo?.({ top: listRef.current.scrollHeight, behavior: 'smooth' })
   const followRef = useRef(true)
   const lastScrollTopRef = useRef(0)
 
@@ -250,13 +257,13 @@ export default function LogsPage() {
   // only runs on real output — an idle server never yanks the viewport.
   useEffect(() => {
     if (!entries.length) return
-    if (followRef.current) endRef.current?.scrollIntoView({ behavior: 'smooth' })
+    if (followRef.current) toEnd()
   }, [entries])
 
   const jumpToLatest = () => {
     followRef.current = true
     setFollow({ following: true, seenId: null })
-    endRef.current?.scrollIntoView({ behavior: 'smooth' })
+    toEnd()
   }
 
   const toggleExpanded = (id: number) => {
@@ -319,7 +326,7 @@ export default function LogsPage() {
                   resetStream()
                 }}
                 className={cn(
-                  'inline-flex h-7 items-center gap-1.5 rounded-4xl border border-transparent px-2.5 text-xs font-medium transition-colors',
+                  'inline-flex h-7 pointer-coarse:h-9 items-center gap-1.5 rounded-4xl border border-transparent px-2.5 text-xs font-medium transition-colors',
                   active ? LEVEL_CLASS[level] : 'bg-muted/40 text-muted-foreground hover:text-foreground',
                 )}
               >
@@ -379,7 +386,7 @@ export default function LogsPage() {
         />
       </div>
 
-      <p className="mb-2 text-xs text-muted-foreground">{t('logs.countsHint')}</p>
+      <p className="mb-2 text-xs text-muted-foreground max-sm:hidden">{t('logs.countsHint')}</p>
 
       {query.isError && (
         <div className="mb-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">
@@ -419,18 +426,21 @@ export default function LogsPage() {
               />
             )
           ) : (
-            entries.map(entry => (
+            <>
+            {narrow && entries.length > shown && <Button type="button" size="sm" variant="ghost" className="mb-2 w-full" onClick={() => { followRef.current = false; setShown(n => n + 50) }}>Show earlier</Button>}
+            {(narrow ? entries.slice(-shown) : entries).map(entry => (
               <LogRow
                 key={entry.id}
+                narrow={narrow}
                 entry={entry}
                 expanded={expanded.has(entry.id)}
                 onToggleExpand={() => toggleExpanded(entry.id)}
                 expandLabel={t('logs.showMore')}
                 collapseLabel={t('logs.showLess')}
               />
-            ))
+            ))}
+            </>
           )}
-          <div ref={endRef} />
         </div>
 
         {showJump && (

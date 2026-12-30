@@ -5,6 +5,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { I18nProvider } from '@/i18n'
 import { ThemeProvider } from '@/theme'
 import { SettingsDialog } from './settings-dialog'
@@ -30,11 +31,11 @@ async function flush() { for (let i = 0; i < 4; i++) await act(async () => { awa
 
 async function render() {
   act(() => root.render(
-    <ThemeProvider>
+    <QueryClientProvider client={new QueryClient()}><ThemeProvider>
       <I18nProvider initialLocale="en">
         <SettingsDialog open onOpenChange={() => {}} />
       </I18nProvider>
-    </ThemeProvider>,
+    </ThemeProvider></QueryClientProvider>,
   ))
   await flush()
 }

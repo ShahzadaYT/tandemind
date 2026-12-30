@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
@@ -19,6 +19,8 @@ import { ProviderList } from '@/components/keys/provider-list'
 import { ProviderChecklistSection } from '@/components/keys/provider-checklist-section'
 import { KeylessNotice } from '@/components/keys/keyless-notice'
 import { PausedKeysBanner } from '@/components/paused-keys-banner'
+import { FreeProviders } from '@/components/free-providers'
+import { testSummary } from '@/lib/probe-words'
 import { AddKeyDialog } from '@/components/keys/add-key-dialog'
 import { ExportKeysDialog } from '@/components/keys/export-keys-dialog'
 import { AgentCompatibilitySection } from '@/components/keys/agent-compatibility-section'
@@ -51,6 +53,9 @@ export default function KeysPage() {
     if (searchParams.has('add')) setSearchParams(prev => { prev.delete('add'); return prev }, { replace: true })
   }, [searchParams, setSearchParams])
   const [exportOpen, setExportOpen] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const addRef = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (adding) addRef.current?.focus() }, [adding])
 
   const openAddKey = (platform: Platform | '' = '') => {
     setAddPlatform(platform)
@@ -59,7 +64,7 @@ export default function KeysPage() {
 
   // Kept at page level for the header's "Check all" gate; ProviderList runs the
   // same query (deduped by react-query) for the list itself.
-  const { data: keys = [] } = useQuery<ApiKey[]>({
+  const { data: keys = [], isSuccess: keysLoaded } = useQuery<ApiKey[]>({
     queryKey: ['keys'],
     queryFn: () => apiFetch('/api/keys'),
   })
@@ -87,15 +92,13 @@ export default function KeysPage() {
   })
 
   const testModels = useMutation({
-    mutationFn: () => apiFetch<{ outcomes: Array<{ status: string }> }>('/api/health/probe-models', {
+    mutationFn: () => apiFetch<{ outcomes: Array<{ status: string; retired?: boolean }> }>('/api/health/probe-models', {
       method: 'POST',
       body: JSON.stringify({ all: true }),
     }),
     onSuccess: (res) => {
       const outcomes = res?.outcomes ?? []
-      const working = outcomes.filter(o => o.status === 'working').length
-      const unavailable = outcomes.filter(o => o.status === 'unavailable').length
-      toast.success(`Tested ${outcomes.length} models: ${working} working, ${unavailable} unavailable`)
+      toast.success(testSummary(outcomes))
       queryClient.invalidateQueries({ queryKey: ['fallback'] })
       queryClient.invalidateQueries({ queryKey: ['health'] })
     },
@@ -103,6 +106,8 @@ export default function KeysPage() {
       toast.error(e instanceof Error ? e.message : 'Could not test models')
     },
   })
+
+  const showAdd = adding || (keysLoaded && keys.length === 0)
 
   return (
     <div>
@@ -119,39 +124,29 @@ export default function KeysPage() {
                 <Button variant="outline" size="sm" onClick={() => testModels.mutate()} disabled={testModels.isPending}>
                   {testModels.isPending ? 'Testing models…' : 'Test models'}
                 </Button>
-                {daily.data && (
-                  <label className="flex items-center gap-2 text-sm" title="Once a day, soon after Tandemind starts. Models that do not answer are tried last until they answer again.">
-                    <Switch checked={daily.data.on} onCheckedChange={on => setDaily.mutate(on)} disabled={setDaily.isPending} />
-                    Test every morning
-                    {daily.data.on && <span className="text-xs text-muted-foreground">{daily.data.localOnly ? 'Paused: Local only is on' : daily.data.lastAt ? `Last: ${new Date(daily.data.lastAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Starts in a minute'}</span>}
-                  </label>
-                )}
               </>
             )}
-            {keys.length > 0 && (
-              <Button variant="outline" size="sm" onClick={() => setExportOpen(true)}>
-                <Download className="size-3.5" />
-                {t('keys.export')}
-              </Button>
-            )}
-            {tab === 'providers' && (
-              <Button size="sm" onClick={() => openAddKey()}>
+            {tab === 'providers' && keys.length > 0 && (
+              <Button size="sm" aria-expanded={showAdd} onClick={() => setAdding(v => !v)}>
                 <Plus className="size-3.5" />
-                {t('keys.addKey')}
+                Add provider
               </Button>
             )}
-            <SegmentedControl
-              value={tab}
-              onValueChange={setTab}
-              options={KEYS_TABS.map(tb => ({ value: tb.id, label: t(tb.labelKey) }))}
-              ariaLabel={t('keys.pageTitle')}
-              className="w-full sm:w-auto"
-            />
           </>
         }
       />
 
-      <div className="space-y-8">
+      <div className="mb-5">
+        <SegmentedControl
+          value={tab}
+          onValueChange={setTab}
+          options={KEYS_TABS.map(tb => ({ value: tb.id, label: t(tb.labelKey) }))}
+          ariaLabel={t('keys.pageTitle')}
+          className="w-full sm:w-auto"
+        />
+      </div>
+
+      <div className="space-y-6">
         {tab === 'apiKey' && (
           <>
             <ProxySettingsSection />
@@ -169,11 +164,32 @@ export default function KeysPage() {
         {tab === 'providers' && (
           <>
             <PausedKeysBanner onAddProvider={platform => openAddKey(platform ?? '')} />
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <ProviderChecklistSection onAddKey={platform => openAddKey(platform as Platform)} />
-              <KeylessNotice />
-            </div>
+            {showAdd && (
+              <div ref={addRef} tabIndex={-1} className="rounded-xl border p-4 outline-none">
+                <FreeProviders />
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <ProviderChecklistSection onAddKey={platform => openAddKey(platform as Platform)} />
+                  <KeylessNotice />
+                </div>
+                <Button size="sm" variant="outline" className="mt-4" onClick={() => openAddKey()}>{t('keys.addKey')} for another provider</Button>
+              </div>
+            )}
             <ProviderList onAddKey={platform => openAddKey(platform ?? '')} />
+            {keys.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+                {daily.data && (
+                  <label className="flex items-center gap-2 text-sm" title="Once a day, soon after Tandemind starts. Models that do not answer are tried last until they answer again.">
+                    <Switch checked={daily.data.on} onCheckedChange={on => setDaily.mutate(on)} disabled={setDaily.isPending} />
+                    Test every morning
+                    {daily.data.on && <span className="text-xs text-muted-foreground">{daily.data.localOnly ? 'Paused: Local only is on' : daily.data.lastAt ? `Last: ${new Date(daily.data.lastAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Starts in a minute'}</span>}
+                  </label>
+                )}
+                <Button variant="outline" size="sm" onClick={() => setExportOpen(true)}>
+                <Download className="size-3.5" />
+                {t('keys.export')}
+                </Button>
+              </div>
+            )}
           </>
         )}
       </div>

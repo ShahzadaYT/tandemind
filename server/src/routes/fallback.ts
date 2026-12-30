@@ -286,23 +286,23 @@ fallbackRouter.get('/', (req: Request, res: Response) => {
   const penaltyMap = new Map(penalties.map(p => [p.modelDbId, p]));
 
   // Proactive probe status (#1438): best known probe per (platform, model_id, endpoint_scope).
-  const probeMap = new Map<string, { status: 'working' | 'unavailable'; latencyMs: number | null }>();
+  const probeMap = new Map<string, { status: 'working' | 'unavailable' | 'unknown'; latencyMs: number | null; error: string | null }>();
   try {
     const probes = db.prepare(`
-      SELECT platform, model_id, endpoint_scope, status, latency_ms
+      SELECT platform, model_id, endpoint_scope, status, latency_ms, last_error
       FROM model_probe_status
-    `).all() as Array<{ platform: string; model_id: string; endpoint_scope: string; status: string; latency_ms: number | null }>;
+    `).all() as Array<{ platform: string; model_id: string; endpoint_scope: string; status: string; latency_ms: number | null; last_error: string | null }>;
     for (const p of probes) {
-      if (p.status !== 'working' && p.status !== 'unavailable') continue;
+      if (p.status !== 'working' && p.status !== 'unavailable' && !(p.status === 'unknown' && p.last_error)) continue;
       const k = `${p.platform}\0${p.model_id}\0${p.endpoint_scope ?? ''}`;
       const prev = probeMap.get(k);
       if (!prev) {
-        probeMap.set(k, { status: p.status, latencyMs: p.latency_ms ?? null });
+        probeMap.set(k, { status: p.status as 'working' | 'unavailable' | 'unknown', latencyMs: p.latency_ms ?? null, error: p.last_error ?? null });
       } else if (p.status === 'working') {
         const latencyMs = p.latency_ms != null && (prev.latencyMs == null || p.latency_ms < prev.latencyMs)
           ? p.latency_ms
           : prev.latencyMs;
-        probeMap.set(k, { status: 'working', latencyMs });
+        probeMap.set(k, { status: 'working', latencyMs, error: null });
       }
     }
   } catch { /* table may not exist in older minimal test schemas */ }
@@ -391,6 +391,7 @@ fallbackRouter.get('/', (req: Request, res: Response) => {
       egress: presentModelEgress(getModelEgress(db, r.model_db_id)),
       probeStatus: probe?.status ?? null,
       probeLatencyMs: probe?.latencyMs ?? null,
+      probeError: probe?.error ?? null,
       isNew,
     };
   }));

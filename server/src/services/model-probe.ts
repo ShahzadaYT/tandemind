@@ -39,6 +39,9 @@ import { withKeyProxy, withModelEgress } from '../lib/proxy.js';
 import { sanitizeProviderErrorMessage } from '../lib/error-redaction.js';
 import { providerLog } from '../lib/server-logs.js';
 import { inferQuotaPoolKey } from './provider-quota.js';
+import { noteModelRetirementSignal } from './model-retirement.js';
+import { retiredUpstreamSwitchedOffSql } from './model-state.js';
+import { getActiveProfileId } from './profile-models.js';
 
 // One pass every 30 minutes. Probes are quota-costing real requests; the point
 // is freshness on the scale of "an operator glances at the dashboard", not
@@ -92,6 +95,8 @@ export interface ProbeOutcome {
   status: ModelProbeStatus | 'error';
   latencyMs?: number;
   error?: string;
+  /** The provider says this model is gone for good, so it was switched off. */
+  retired?: boolean;
 }
 
 export interface ProbePassResult {
@@ -125,7 +130,7 @@ export function selectProbeCandidates(
      LEFT JOIN model_probe_status p
             ON p.platform = m.platform AND p.model_id = m.model_id
            AND p.endpoint_scope = m.endpoint_scope AND p.key_id = k.id
-     WHERE m.enabled = 1 ${platformFilter}
+     WHERE m.enabled = 1 AND NOT ${retiredUpstreamSwitchedOffSql(getActiveProfileId(db))} ${platformFilter}
      ORDER BY (p.last_probed_at IS NULL) DESC, p.last_probed_at ASC, m.id ASC, k.id ASC
      LIMIT ?
   `).all(...params) as Array<{
@@ -200,10 +205,10 @@ export async function probeModel(candidate: ProbeCandidate, deps: ModelProbeRequ
   } catch (err: any) {
     const message = sanitizeProviderErrorMessage(err?.message ?? err);
     const transport = /(?:fetch failed|network|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|certificate|TLS|timeout)/i.test(message);
-    // Busy is not gone: a free model over its limit answers again in a minute.
-    const busy = err?.status === 429 || /\b429\b|too many requests|rate.?limit/i.test(message);
+    // Busy is not gone: a free model over its limit, or a full server, answers again in a minute.
+    const busy = [429, 502, 503, 504, 529].includes(err?.status) || /\b(429|502|503|504|529)\b|too many requests|rate.?limit|overloaded/i.test(message);
     if (transport || busy || err?.name === 'AbortError') return { status: 'error', error: message };
-    return { status: 'unavailable', error: message };
+    return { status: 'unavailable', error: message, ...(noteModelRetirementSignal(candidate, err) ? { retired: true } : {}) };
   }
 }
 
@@ -213,23 +218,25 @@ export function recordProbeResult(db: Db, candidate: ProbeCandidate, outcome: Pr
   if (outcome.status === 'error') {
     // Inconclusive: do not overwrite the last real verdict, but keep the
     // diagnostic and refresh the timestamp so pacing/backoff can see it.
+    // A first test without a verdict is kept as 'unknown', so the reason can be shown.
     db.prepare(`
-      UPDATE model_probe_status SET last_error = ?, last_probed_at = datetime('now')
-       WHERE platform = ? AND model_id = ? AND endpoint_scope = ? AND key_id = ?
-    `).run(outcome.error ?? 'probe error', candidate.platform, candidate.modelId, candidate.endpointScope, candidate.keyId);
+      INSERT INTO model_probe_status (platform, model_id, endpoint_scope, key_id, status, last_probed_at, last_error)
+      VALUES (?, ?, ?, ?, 'unknown', datetime('now'), ?)
+      ON CONFLICT(platform, model_id, endpoint_scope, key_id) DO UPDATE SET last_error = excluded.last_error, last_probed_at = excluded.last_probed_at
+    `).run(candidate.platform, candidate.modelId, candidate.endpointScope, candidate.keyId, outcome.error ?? 'probe error');
     return;
   }
   db.prepare(`
     INSERT INTO model_probe_status (platform, model_id, endpoint_scope, key_id, status, last_probed_at, last_error, latency_ms)
-    VALUES (?, ?, ?, ?, ?, ?, NULL, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(platform, model_id, endpoint_scope, key_id) DO UPDATE SET
       status = excluded.status,
       last_probed_at = excluded.last_probed_at,
-      last_error = NULL,
+      last_error = excluded.last_error,
       latency_ms = excluded.latency_ms
   `).run(
     candidate.platform, candidate.modelId, candidate.endpointScope, candidate.keyId,
-    outcome.status, probedAt.toISOString(), outcome.latencyMs ?? null,
+    outcome.status, probedAt.toISOString(), outcome.status === 'working' ? null : outcome.error ?? null, outcome.latencyMs ?? null,
   );
 }
 
@@ -354,7 +361,7 @@ export async function runDailyProbe(opts: Pick<ProbePassOptions, 'chat' | 'now'>
   const pass = await runModelProbePass({ ...opts, force: true, maxProbes: 100, select });
   // No answer in a minute while others did answer: that is the model, not the internet.
   if (pass.outcomes.some(o => o.outcome.status === 'working')) {
-    for (const o of pass.outcomes) if (o.outcome.status === 'error' && /time(d )?.?out|abort/i.test(o.outcome.error ?? '')) recordProbeResult(getDb(), o, { status: 'unavailable' });
+    for (const o of pass.outcomes) if (o.outcome.status === 'error' && /time(d )?.?out|abort/i.test(o.outcome.error ?? '')) recordProbeResult(getDb(), o, { status: 'unavailable', error: o.outcome.error });
   } else if (pass.outcomes.every(o => o.outcome.status === 'error')) setSetting('model_probe_daily_at', String(now - DAILY_MS + 60 * 60_000)); // offline: again in an hour
   return pass;
 }

@@ -2,7 +2,6 @@ import { Router } from 'express';
 import os from 'node:os';
 import fs from 'node:fs';
 import { getDb } from '../db/index.js';
-import { BUILD } from '../services/app-update.js';
 import { getAppVersion } from '../lib/app-version.js';
 import { engineState, readGpu, freeRamMiB, defaultLogFile } from '../services/engine.js';
 import { redactProblemText } from '../services/problem-report.js';
@@ -21,7 +20,7 @@ problemReportRouter.get('/', async (_req, res) => {
     try { engineLog = fs.readFileSync(defaultLogFile(), 'utf8').trim().split('\n').slice(-12); } catch { /* no log */ }
   }
   const lines = [
-    `Tandemind ${getAppVersion() ?? 'unknown'} (build ${BUILD})`,
+    `Tandemind ${getAppVersion() ?? 'unknown'}`,
     `System: ${os.type()} ${os.release()} ${os.arch()}, ${Math.round(os.totalmem() / 2 ** 30)} GB RAM (${Math.round(freeRamMiB() / 1024)} GB free)`,
     `CPU: ${os.cpus()[0]?.model.trim() ?? 'unknown'}`,
     `GPU: ${gpu ? `${gpu.name}, ${Math.round(gpu.totalMiB / 1024)} GB (${Math.round(gpu.freeMiB / 1024)} GB free)` : 'none detected'}`,

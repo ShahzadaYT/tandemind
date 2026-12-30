@@ -42,7 +42,7 @@ import { settingsRouter } from './routes/settings.js';
 import { backupsRouter } from './routes/backups.js';
 import { cacheRouter } from './routes/cache.js';
 import { compressionRouter } from './routes/compression.js';
-import { authRouter } from './routes/auth.js';
+import { authRouter, homeName } from './routes/auth.js';
 import { docsRouter } from './routes/docs.js';
 import { mcpRouter } from './routes/mcp.js';
 import { statusRouter, providersRouter } from './routes/status.js';
@@ -186,7 +186,8 @@ export function createApp(config?: Config) {
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", "data:", "blob:"],
         mediaSrc: ["'self'", "blob:"],
-        connectSrc: ["'self'"],
+        // A phone that came in by number tries this PC's name, which outlives a new address.
+        connectSrc: ["'self'", ...(process.env.FREEAPI_DESKTOP === '1' && homeName() ? [`http://${homeName()}:*`] : [])],
         fontSrc: ["'self'"],
         formAction: ["'self'"],
         baseUri: ["'self'"],
@@ -479,6 +480,15 @@ export function createApp(config?: Config) {
     app.use(compression({
       filter: (req, res) => (req.originalUrl.startsWith('/api') ? false : compression.filter(req, res)),
     }));
+    // Its own route: a home-screen icon starts with an empty browser, so it carries the QR's code along.
+    app.get('/home.webmanifest', (req, res) => {
+      const code = typeof req.query.home === 'string' && /^[\w-]{0,64}$/.test(req.query.home) ? req.query.home : null;
+      const icon = (size: number, purpose: string) => ({ src: `/icon-${size}.png`, sizes: `${size}x${size}`, type: 'image/png', purpose });
+      res.type('application/manifest+json').set('Cache-Control', 'no-store').send(JSON.stringify({
+        name: 'Tandemind', short_name: 'Tandemind', display: 'standalone', background_color: '#070b0a', theme_color: '#070b0a',
+        start_url: code === null ? '/' : `/#home=${code}`, scope: '/', icons: [icon(192, 'any'), icon(512, 'any')],
+      }));
+    });
     app.use(express.static(clientDist, {
       // Vite emits content-hashed build assets under assets/ (index-<hash>.js,
       // chunk-<hash>.js, *.css, fonts…). The URL changes whenever the bytes do,

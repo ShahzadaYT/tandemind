@@ -1,3 +1,4 @@
+import type { ProbeStatus } from '@/lib/probe-words'
 // Client-side helper for the "unify duplicate models" feature. The server sends
 // each fallback entry tagged with its logical-model group (groupKey /
 // canonicalId / groupLabel). When unification is ON, model pickers should show
@@ -16,7 +17,7 @@ export interface PickerEntry {
   groupLabel?: string
   intelligenceRank?: number
   sizeLabel?: string
-  probeStatus?: 'working' | 'unavailable' | null
+  probeStatus?: ProbeStatus
   probeLatencyMs?: number | null
   contextWindow?: number | null
   supportsTools?: boolean
@@ -35,7 +36,7 @@ export interface ModelOption {
   // preset. For a group these hold the BEST (most capable) member's values.
   sizeTier: number     // Frontier=1, Large=2, Medium=3, Small=4, unknown=5
   intelligenceRank: number
-  probeStatus?: 'working' | 'unavailable' | null
+  probeStatus?: ProbeStatus
   probeLatencyMs?: number | null
   contextWindow?: number | null
   supportsTools?: boolean
@@ -79,7 +80,7 @@ export function buildModelOptions(entries: PickerEntry[], unifyOn: boolean): Mod
         if (e.probeLatencyMs != null && (existing.probeLatencyMs == null || e.probeLatencyMs < existing.probeLatencyMs)) {
           existing.probeLatencyMs = e.probeLatencyMs
         }
-      } else if (e.probeStatus == null && existing.probeStatus === 'unavailable') {
+      } else if (e.probeStatus !== 'unavailable' && existing.probeStatus === 'unavailable') {
         existing.probeStatus = null
       }
       if (e.contextWindow != null && (existing.contextWindow == null || e.contextWindow > existing.contextWindow)) {

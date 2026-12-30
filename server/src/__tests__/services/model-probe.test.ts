@@ -224,7 +224,7 @@ describe('the daily test at start', () => {
   it('tests everything that is on, once a day: gone and silent are marked, busy is not', async () => {
     addModel(1, 'good'); addModel(2, 'gone'); addModel(3, 'busy'); addModel(4, 'silent'); addModel(5, 'mine-off', { enabled: 0 });
     expect((await runDailyProbe({ chat, now: T }))!.probed).toHaveLength(4);
-    expect(['good', 'gone', 'busy', 'silent', 'mine-off'].map(label)).toEqual(['working', 'unavailable', undefined, 'unavailable', undefined]);
+    expect(['good', 'gone', 'busy', 'silent', 'mine-off'].map(label)).toEqual(['working', 'unavailable', 'unknown', 'unavailable', undefined]);
     expect(await runDailyProbe({ chat, now: T + 3600_000 })).toBeNull();
     expect(await runDailyProbe({ chat, now: T + 24 * 3600_000 })).not.toBeNull();
   });
@@ -240,8 +240,34 @@ describe('the daily test at start', () => {
   it('without internet marks nothing and tries again in an hour', async () => {
     addModel(1, 'good');
     await runDailyProbe({ chat: async () => { throw new Error('fetch failed'); }, now: T });
-    expect(label('good')).toBeUndefined();
+    expect(label('good')).toBe('unknown');
     expect(Number(getSetting('model_probe_daily_at'))).toBeLessThan(T);
     expect(await runDailyProbe({ chat, now: T + 61 * 60_000 })).not.toBeNull();
+  });
+});
+
+describe('why a model did not answer', () => {
+  const fail = (status: number, message: string) => ({ chat: async () => { throw Object.assign(new Error(message), { status }); } });
+  const row = () => getDb().prepare('SELECT status, last_error FROM model_probe_status').get() as { status: string; last_error: string | null };
+
+  it('calls a full server busy, not unavailable', async () => {
+    for (const s of [429, 502, 503, 504, 529]) expect((await probeModel(candidate(), fail(s, 'try later'))).status, String(s)).toBe('error');
+    expect((await probeModel(candidate(), fail(403, 'Forbidden'))).status).toBe('unavailable');
+  });
+
+  it('keeps the reason, also when the first test had no verdict', () => {
+    recordProbeResult(getDb(), candidate(), { status: 'error', error: '503 overloaded' });
+    expect(row()).toEqual({ status: 'unknown', last_error: '503 overloaded' });
+    recordProbeResult(getDb(), candidate(), { status: 'unavailable', error: '403 Forbidden' });
+    expect(row()).toEqual({ status: 'unavailable', last_error: '403 Forbidden' });
+  });
+
+  it('switches off a model that is gone for good, and only that one', async () => {
+    addModel(1, 'm1'); addModel(2, 'm2');
+    for (const id of [1, 2]) getDb().prepare('INSERT INTO fallback_config (model_db_id, priority, enabled) VALUES (?, ?, 1)').run(id, id);
+    expect((await probeModel(candidate(), fail(410, 'This model has reached its end of life'))).retired).toBe(true);
+    expect((await probeModel(candidate({ modelId: 'm2', modelDbId: 2 }), fail(403, 'Forbidden'))).retired).toBeUndefined();
+    expect(getDb().prepare('SELECT model_db_id AS id, enabled FROM fallback_config ORDER BY id').all()).toEqual([{ id: 1, enabled: 0 }, { id: 2, enabled: 1 }]);
+    expect(selectProbeCandidates(getDb(), 5, Date.now(), { force: true }).map(c => c.modelId)).toEqual(['m2']);
   });
 });

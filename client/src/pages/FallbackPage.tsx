@@ -336,7 +336,9 @@ export default function FallbackPage() {
 
   // Progressive rendering: grow the row budget whenever the sentinel below the
   // table scrolls near the viewport (drag autoscroll extends it too).
-  const [renderLimit, setRenderLimit] = useState(RENDER_CHUNK)
+  const [narrow] = useState(() => window.innerWidth < 640)
+  const [showFilters, setShowFilters] = useState(false)
+  const [renderLimit, setRenderLimit] = useState(narrow ? 15 : RENDER_CHUNK)
   const renderedGroups = sortedGroups.slice(0, renderLimit)
   const hasMoreRows = sortedGroups.length > renderLimit
   const sentinelRef = useRef<HTMLDivElement>(null)
@@ -436,7 +438,7 @@ export default function FallbackPage() {
   return (
     <div>
       <PageHeader
-        title={t('models.title')}
+        title="Answer order"
         description={t('strategies.description')}
         divider={false}
         actions={<ModelsTabs />}
@@ -446,11 +448,8 @@ export default function FallbackPage() {
         {/* First-run checklist: hides itself once the install has keys + a request */}
         <GettingStarted />
 
-        {/* Monthly token budget — moved to the top */}
-        {tokenUsage && tokenUsage.totalBudget > 0 && <TokenUsageBar data={tokenUsage} />}
-
         {/* Strategy selector */}
-        <section className="rounded-3xl border bg-card p-5">
+        <section className="rounded-xl border bg-card p-4">
           <div className="flex items-baseline justify-between mb-3">
             <h2 className="text-sm font-medium">{t('strategies.title')}</h2>
             {routing?.weights && (
@@ -478,7 +477,7 @@ export default function FallbackPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border p-1">
               {STRATEGIES.map(s => {
-                const pillClass = `px-3 py-1.5 text-xs rounded-lg transition-colors ${
+                const pillClass = `px-3 py-1.5 text-xs rounded-lg transition-colors pointer-coarse:min-h-10 ${
                   s.key === strategy
                     ? 'bg-foreground text-background font-medium'
                     : 'text-muted-foreground hover:text-foreground hover:bg-muted'
@@ -528,7 +527,7 @@ export default function FallbackPage() {
               type="button"
               onClick={toggleOptions}
               aria-expanded={!optionsCollapsed}
-              className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 pointer-coarse:min-h-10 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               {t('strategies.moreOptions')}
               <ChevronDown className={`size-3.5 transition-transform ${optionsCollapsed ? '-rotate-90' : ''}`} />
@@ -632,12 +631,6 @@ export default function FallbackPage() {
 
         </section>
 
-        {/* Named fallback chains (#960/#895): list/create/activate/delete.
-            Activating a chain makes the table below edit that chain. */}
-        <ChainManager />
-
-        <PenaltyInspector />
-
         {/* Unified routing / fallback table */}
         {isLoading ? (
           <TableSkeleton rows={8} />
@@ -663,7 +656,7 @@ export default function FallbackPage() {
                   onChange={e => setSearch(e.target.value)}
                   placeholder={t('models.searchPlaceholder')}
                   aria-label={t('models.searchPlaceholder')}
-                  className="w-full rounded-xl border bg-card py-1.5 pl-9 pr-8 text-sm outline-none transition-colors focus:border-foreground/30"
+                  className="w-full rounded-xl border bg-card py-1.5 pl-9 pr-8 text-base pointer-coarse:min-h-10 md:text-sm outline-none transition-colors focus:border-foreground/30"
                 />
                 {search && (
                   <button
@@ -675,25 +668,28 @@ export default function FallbackPage() {
                   </button>
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" className="self-start sm:hidden" aria-expanded={showFilters} onClick={() => setShowFilters(v => !v)}>
+                Filter and test<ChevronDown className={`transition-transform motion-reduce:transition-none ${showFilters ? 'rotate-180' : ''}`} />
+              </Button>
+              <div className={`flex flex-wrap items-center gap-2 ${showFilters ? '' : 'max-sm:hidden'}`}>
                 <button
                   onClick={() => setFilterVision(v => !v)}
                   aria-pressed={filterVision}
-                  className={`px-3 py-1.5 text-xs rounded-lg border transition-colors ${filterVision ? 'bg-foreground text-background border-foreground font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}`}
+                  className={`px-3 py-1.5 text-xs rounded-lg border transition-colors pointer-coarse:min-h-10 ${filterVision ? 'bg-foreground text-background border-foreground font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}`}
                 >
                   {t('models.vision')}
                 </button>
                 <button
                   onClick={() => setFilterTools(v => !v)}
                   aria-pressed={filterTools}
-                  className={`px-3 py-1.5 text-xs rounded-lg border transition-colors ${filterTools ? 'bg-foreground text-background border-foreground font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}`}
+                  className={`px-3 py-1.5 text-xs rounded-lg border transition-colors pointer-coarse:min-h-10 ${filterTools ? 'bg-foreground text-background border-foreground font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}`}
                 >
                   {t('models.tools')}
                 </button>
                 <button
                   onClick={() => setFilterWorking(v => !v)}
                   aria-pressed={filterWorking}
-                  className={`px-3 py-1.5 text-xs rounded-lg border transition-colors ${filterWorking ? 'bg-foreground text-background border-foreground font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}`}
+                  className={`px-3 py-1.5 text-xs rounded-lg border transition-colors pointer-coarse:min-h-10 ${filterWorking ? 'bg-foreground text-background border-foreground font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}`}
                 >
                   Working
                 </button>
@@ -702,7 +698,7 @@ export default function FallbackPage() {
                     <button
                       key={b.key}
                       onClick={() => setMinContext(b.key)}
-                      className={`px-2.5 py-1 text-xs rounded-lg transition-colors tabular-nums ${minContext === b.key ? 'bg-foreground text-background font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}`}
+                      className={`px-2.5 py-1 text-xs rounded-lg transition-colors pointer-coarse:min-h-9 tabular-nums ${minContext === b.key ? 'bg-foreground text-background font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}`}
                     >
                       {b.tKey ? t(`models.${b.tKey}`) : b.label}
                     </button>
@@ -713,7 +709,7 @@ export default function FallbackPage() {
                     <button
                       onClick={() => handleBulkToggle(true)}
                       disabled={visibleEnabledCount === visibleGroups.length}
-                      className="rounded-lg px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent"
+                      className="rounded-lg px-2.5 py-1 pointer-coarse:min-h-9 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent"
                     >
                       {t('models.enableAll')}
                     </button>
@@ -722,7 +718,7 @@ export default function FallbackPage() {
                     <button
                       onClick={() => handleBulkToggle(false)}
                       disabled={visibleEnabledCount === 0}
-                      className="rounded-lg px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent"
+                      className="rounded-lg px-2.5 py-1 pointer-coarse:min-h-9 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent"
                     >
                       {t('models.disableAll')}
                     </button>
@@ -799,7 +795,9 @@ export default function FallbackPage() {
 
             {/* Invisible sentinel: when it nears the viewport the next row chunk
                 renders. Present only while rows remain, so IO never fires idle. */}
-            {hasMoreRows && <div ref={sentinelRef} className="h-px" aria-hidden="true" />}
+            {hasMoreRows && (narrow
+              ? <Button variant="outline" className="w-full" onClick={() => setRenderLimit(l => l + 30)}>Show more ({sortedGroups.length - renderLimit})</Button>
+              : <div ref={sentinelRef} className="h-px" aria-hidden="true" />)}
 
             {/* Floating action bar — fixed to the viewport so it's always visible,
                 sliding up when there are unsaved changes and back down on save/discard. */}
@@ -816,6 +814,15 @@ export default function FallbackPage() {
             )}
           </>
         )}
+
+        {/* What most people came for is the list above; these are for a second look. */}
+        {tokenUsage && tokenUsage.totalBudget > 0 && <TokenUsageBar data={tokenUsage} />}
+
+        {/* Named fallback chains (#960/#895): list/create/activate/delete.
+            Activating a chain makes the table below edit that chain. */}
+        <ChainManager />
+
+        <PenaltyInspector />
       </div>
     </div>
   )

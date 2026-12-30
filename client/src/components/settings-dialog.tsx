@@ -1,5 +1,6 @@
 import { ProblemReportRow } from '@/components/problem-report-row'
 import { AppUpdateRow } from '@/components/app-update-row'
+import { PhoneRow } from '@/components/phone-access'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   BookOpen,
@@ -656,6 +657,7 @@ function GeneralSection({ open }: { open: boolean }) {
           />
         )}
       />
+      <PhoneRow />
       <AppUpdateRow />
       <ProblemReportRow />
       {loginItem.enabled !== null && (
@@ -707,7 +709,7 @@ export function SettingsDialog({
               breakpoint-swap the navbar uses for its own navigation. */}
           <nav
             aria-label={t('settings.sections')}
-            className="flex shrink-0 gap-1 overflow-x-auto border-b p-2 sm:w-48 sm:flex-col sm:overflow-x-visible sm:border-b-0 sm:border-e sm:p-3"
+            className="flex shrink-0 gap-1 overflow-x-auto [scrollbar-width:none] border-b p-2 sm:w-48 sm:flex-col sm:overflow-x-visible sm:border-b-0 sm:border-e sm:p-3"
           >
             {SECTIONS.map(item => {
               const Icon = item.icon

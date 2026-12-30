@@ -499,7 +499,7 @@ export function ProviderList({ onAddKey }: { onAddKey: (platform?: Platform) => 
       {visibleGroups.length === 0 ? (
         <EmptyState title={t('keys.noFilterMatch')} />
       ) : (
-        <div className="space-y-4">
+        <div className="divide-y rounded-xl border px-3">
           {visibleGroups.map((group, i) => {
             const expanded = isGroupExpanded(group)
             // Section headings appear only when search keys are on screen;
@@ -515,14 +515,14 @@ export function ProviderList({ onAddKey }: { onAddKey: (platform?: Platform) => 
             return (
               <div key={group.value}>
                 {sectionStart && (
-                  <div className={`pb-2 ${i === 0 ? '' : 'pt-4'}`}>
+                  <div className="pt-3 pb-1">
                     <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                       {group.search ? t('search.keysSection') : t('search.keysModelsSection')}
                     </h2>
                     {group.search && <p className="text-xs text-muted-foreground">{t('search.keysSectionHint')}</p>}
                   </div>
                 )}
-                <div className="flex items-center gap-2 pb-2">
+                <div className="flex min-h-11 items-center gap-2 py-1">
                   <Switch
                     checked={group.keys.some(k => k.enabled)}
                     onCheckedChange={(checked) =>
@@ -536,13 +536,13 @@ export function ProviderList({ onAddKey }: { onAddKey: (platform?: Platform) => 
                     className="flex min-w-0 flex-1 items-center gap-2 text-left"
                     aria-expanded={expanded}
                   >
-                    <h3 className="text-sm font-medium">{group.label}</h3>
+                    <h3 className="truncate text-sm font-medium">{group.label}</h3>
                     {group.search && (
-                      <Badge variant="outline" className="border-sky-600/30 text-xs text-sky-700 dark:text-sky-300">
+                      <Badge variant="outline" className="border-sky-600/30 text-xs text-sky-700 max-sm:hidden dark:text-sky-300">
                         {t('search.badge')}
                       </Badge>
                     )}
-                    <Badge variant="secondary" className="tabular-nums">{group.keys.length}</Badge>
+                    <Badge variant="secondary" className="tabular-nums max-sm:hidden">{group.keys.length}</Badge>
                     {group.customGroup && (
                       <Tooltip text={t('keys.groupHandleHint', { handle: groupHandle(group.customGroup) })}>
                         <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
@@ -550,7 +550,7 @@ export function ProviderList({ onAddKey }: { onAddKey: (platform?: Platform) => 
                         </code>
                       </Tooltip>
                     )}
-                    <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                    <span className="ms-auto inline-flex shrink-0 items-center gap-2 text-xs text-muted-foreground sm:ms-0">
                       {healthyCount > 0 && (
                         <span className="inline-flex items-center gap-1">
                           <span className="size-1.5 rounded-full bg-emerald-500" />
@@ -688,7 +688,7 @@ export function ProviderList({ onAddKey }: { onAddKey: (platform?: Platform) => 
                 })()}
 
                 {expanded && (
-                  <div className="rounded-2xl border divide-y bg-card overflow-hidden">
+                  <div className="mb-3 rounded-lg border divide-y bg-card overflow-hidden">
                     {group.keys.map(k => {
                       const status = statusOf(k)
                       const health = healthKeyMap.get(k.id)

@@ -11,6 +11,40 @@ import { toast } from '@/lib/toast'
 interface Memory { id: number; kind: string; text: string; scope: string | null; status: 'active' | 'proposed'; pinned: boolean; evidence: string | null; uses: number }
 const KIND: Record<string, string> = { fact: 'Fact', preference: 'Taste', correction: 'Rule', capability: 'Can do', built: 'Built', lesson: 'Lesson' }
 
+interface ProjectFile { id: string; folder: string; text: string; updatedAt: number }
+
+/** The files Tandemind writes for itself, one for each folder it worked in. */
+function ProjectFiles() {
+  const qc = useQueryClient()
+  const { data } = useQuery({ queryKey: ['memory-files'], queryFn: () => apiFetch<{ files: ProjectFile[] }>('/api/memory/files') })
+  const [draft, setDraft] = useState<{ id: string; text: string } | null>(null)
+  const act = (id: string, method: string, body?: unknown) => apiFetch(`/api/memory/files/${encodeURIComponent(id)}`, { method, ...(body ? { body: JSON.stringify(body) } : {}) })
+    .then(() => { setDraft(null); return qc.invalidateQueries({ queryKey: ['memory-files'] }) }, err => { toast.error((err as Error).message) })
+  if (!data?.files?.length) return null
+  return (
+    <section className="space-y-2">
+      <div><h3 className="text-sm font-medium">Project files</h3><p className="mt-0.5 text-[13px] text-muted-foreground">Tandemind writes one for each folder it works in, and reads it before the next job there. They stay on this PC.</p></div>
+      <ul className="divide-y rounded-xl border">
+        {data.files.map(f => (
+          <li key={f.id} className="p-3">
+            <div className="flex items-center gap-2">
+              <p className="min-w-0 flex-1 break-all text-sm">{f.folder}</p>
+              <Button size="xs" variant="outline" aria-expanded={draft?.id === f.id} aria-label={`${draft?.id === f.id ? 'Close' : 'Open'} the file of ${f.folder}`} onClick={() => setDraft(draft?.id === f.id ? null : { id: f.id, text: f.text })}>{draft?.id === f.id ? 'Close' : 'Open'}</Button>
+              <ConfirmButton size="xs" aria-label={`Delete the file of ${f.folder}`} title="Delete" onConfirm={() => { void act(f.id, 'DELETE') }}><Trash2 className="size-3.5" /></ConfirmButton>
+            </div>
+            {draft?.id === f.id && (
+              <div className="mt-3 space-y-2">
+                <textarea className="min-h-64 w-full resize-y rounded-lg border bg-background p-3 font-mono text-xs leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Project file of ${f.folder}`} maxLength={20000} value={draft.text} onChange={e => setDraft({ id: f.id, text: e.target.value })} />
+                <Button size="sm" disabled={!draft.text.trim() || draft.text === f.text} onClick={() => void act(f.id, 'PUT', { text: draft.text })}>Save</Button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 /** Agent > Memory: everything Tandemind keeps between chats. Kept on this PC; the person has the last word. */
 export function MemoryPanel() {
   const qc = useQueryClient()
@@ -51,6 +85,7 @@ export function MemoryPanel() {
         <Input value={text} onChange={e => setText(e.target.value)} aria-label="Something to remember" placeholder="Something to remember" maxLength={600} />
         <Button type="submit" disabled={!text.trim()}>Remember</Button>
       </form>
+      <ProjectFiles />
       {waiting.length > 0 && <section className="space-y-2"><h3 className="text-sm font-medium">Waiting for your yes ({waiting.length})</h3>{list(waiting)}</section>}
       <section className="space-y-2">
         {data.memories.length > 8 && <Input type="search" value={find} onChange={e => setFind(e.target.value)} aria-label="Search the memory" placeholder="Search" />}

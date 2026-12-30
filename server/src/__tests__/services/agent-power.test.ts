@@ -59,7 +59,21 @@ describe('search_files', () => {
     fs.writeFileSync(path.join(dir, 'blob.bin'), Buffer.from([0, 86, 65, 84]));
     expect(await searchFiles(dir, 'vat_rate')).toBe('src/prices.py:2: VAT_RATE = 20');
     expect(await searchFiles(dir, 'prices')).toContain('src/prices.py  (file name matches)');
-    expect(await searchFiles(dir, 'nothing-here')).toContain('No matches');
+    expect(await searchFiles(dir, 'nothing-here')).toBe('No matches for "nothing-here".');
+  });
+  it('search looks into files of a few MB and names what it could not look into', async () => {
+    fs.writeFileSync(path.join(dir, 'app.log'), `${'noise\n'.repeat(400_000)}NEEDLE`);
+    expect(await searchFiles(dir, 'needle')).toBe('app.log:400001: NEEDLE');
+    fs.writeFileSync(path.join(dir, 'huge.log'), 'x'.repeat(9 * 1024 * 1024));
+    expect(await searchFiles(dir, 'absent')).toMatch(/^No matches for "absent"\.\n…\[not searched, too big or not readable: huge\.log\]$/);
+  });
+  it('search says when a folder has too many files', async () => {
+    for (let i = 0; i < 4001; i++) fs.writeFileSync(path.join(dir, `f${i}`), '');
+    expect(await searchFiles(dir, 'absent')).toContain('stopped after 4000 files');
+  }, 60_000);
+  it('search takes the words as they are', async () => {
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'a.b');
+    expect(await searchFiles(dir, 'a?b')).toContain('No matches');
   });
   it('repoMap extracts file paths and top-level symbols while skipping node_modules', async () => {
     fs.mkdirSync(path.join(dir, 'src')); fs.mkdirSync(path.join(dir, 'node_modules'));

@@ -24,7 +24,7 @@ export function applyEdit(abs: string, oldText: string, newText: string): string
     // Weak models often get indentation wrong. A unique match ignoring leading and trailing spaces is the same edit.
     const loose = looseMatch(text, oldText);
     if (loose === 'many') throw new EditError('old_text appears more than once. Include a few more surrounding lines so it is unique.');
-    if (loose) return text.slice(0, loose.start) + newText + text.slice(loose.end);
+    if (loose) return text.slice(0, loose.start) + fit(reindent(newText, oldText, loose.lines)) + text.slice(loose.end);
     throw new EditError(`old_text was not found in the file. Read the file again and copy the lines exactly, including indentation.${closest(text, oldText)}`);
   }
   if (text.indexOf(needle, first + 1) >= 0) throw new EditError('old_text appears more than once. Include a few more surrounding lines so it is unique.');
@@ -49,9 +49,30 @@ export function applyLineEdit(abs: string, startLine: number, endLine: number, n
 }
 
 const trimEnds = (s: string) => s.trim();
+const indentOf = (l: string) => l.slice(0, l.length - l.trimStart().length);
+
+/** The new lines were written for old_text's (wrong) indentation: each depth that old_text used moves to the depth that line really has. */
+function reindent(newText: string, oldText: string, real: string[]): string {
+  const old = oldText.split(/\r?\n/);
+  while (old.length && !old[0]!.trim()) old.shift();
+  const depth = new Map<string, string>();
+  real.forEach((l, i) => { if (l.trim() && !depth.has(indentOf(old[i]!))) depth.set(indentOf(old[i]!), indentOf(l)); });
+  const meant = indentOf(old[0]!), first = indentOf(real[0]!);
+  const known = new Set(depth.values());
+  const out = newText.split(/\r?\n/).map(l => {
+    if (!l.trim()) return l;
+    const have = indentOf(l);
+    // A depth old_text did not have: deeper code moves along with the block, unless it already stands where the file has it.
+    const want = depth.get(have) ?? (known.has(have) || !have.startsWith(meant) ? have : first + have.slice(meant.length));
+    return want + l.trimStart();
+  });
+  // The text before the match already holds the first line's indentation.
+  if (out[0]!.startsWith(first)) out[0] = out[0]!.slice(first.length);
+  return out.join('\n');
+}
 
 /** Character range of the one run of lines equal to `oldText`'s lines once each is trimmed; 'many' if several. */
-function looseMatch(text: string, oldText: string): { start: number; end: number } | 'many' | null {
+function looseMatch(text: string, oldText: string): { start: number; end: number; lines: string[] } | 'many' | null {
   const want = oldText.split(/\r?\n/).map(trimEnds);
   while (want.length > 0 && want[0] === '') want.shift();
   while (want.length > 0 && want[want.length - 1] === '') want.pop();
@@ -68,7 +89,7 @@ function looseMatch(text: string, oldText: string): { start: number; end: number
   if (hits.length === 0) return null;
   const i = hits[0]!;
   const last = lines[i + want.length - 1]!;
-  return { start: starts[i]! + (lines[i]!.length - lines[i]!.trimStart().length), end: starts[i + want.length - 1]! + last.replace(/\r$/, '').trimEnd().length };
+  return { lines: lines.slice(i, i + want.length), start: starts[i]! + indentOf(lines[i]!).length, end: starts[i + want.length - 1]! + last.replace(/\r$/, '').trimEnd().length };
 }
 
 /** When nothing matches, show the nearest lines (by the first line of old_text) with numbers, so the model can copy them. */
@@ -91,27 +112,31 @@ function closest(text: string, oldText: string): string {
 const SKIP_DIRS = new Set(['node_modules', '.git', '.venv', 'venv', '__pycache__', 'dist', 'build', '.next', '.localhub-tmp']);
 const MAX_HITS = 60;
 const MAX_FILES = 4000;
-const MAX_FILE_BYTES = 1024 * 1024;
+const MAX_FILE_BYTES = 8 * 1024 * 1024; // what read_file can open
 
 /** Case-insensitive search of file names and text under `dir`. Links are not followed. */
 export async function searchFiles(dir: string, query: string): Promise<string> {
   const q = query.toLowerCase();
   const hits: string[] = [];
   let files = 0;
-  let cut = false;
+  let tooMany = false;
+  /** Not looked into: too big, or not readable. */
+  const skipped: string[] = [];
+  const relative = (full: string) => path.relative(dir, full).split(path.sep).join('/') || '.';
   const walk = async (d: string): Promise<void> => {
     let entries: fs.Dirent[];
-    try { entries = await fs.promises.readdir(d, { withFileTypes: true }); } catch { return; }
+    try { entries = await fs.promises.readdir(d, { withFileTypes: true }); } catch { skipped.push(`${relative(d)}/`); return; }
     for (const e of entries) {
-      if (hits.length >= MAX_HITS || files >= MAX_FILES) { cut = true; return; }
+      if (hits.length >= MAX_HITS) return;
       const full = path.join(d, e.name);
       if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name)) await walk(full); continue; }
       if (!e.isFile()) continue;
+      if (files >= MAX_FILES) { tooMany = true; return; }
       files++;
-      const rel = path.relative(dir, full).split(path.sep).join('/');
+      const rel = relative(full);
       if (e.name.toLowerCase().includes(q)) hits.push(`${rel}  (file name matches)`);
       let buf: Buffer;
-      try { if ((await fs.promises.stat(full)).size > MAX_FILE_BYTES) continue; buf = await fs.promises.readFile(full); } catch { continue; }
+      try { if ((await fs.promises.stat(full)).size > MAX_FILE_BYTES) { skipped.push(rel); continue; } buf = await fs.promises.readFile(full); } catch { skipped.push(rel); continue; }
       if (buf.subarray(0, 2000).includes(0)) continue; // binary
       const lines = buf.toString('utf8').split(/\r?\n/);
       for (let i = 0; i < lines.length && hits.length < MAX_HITS; i++) {
@@ -120,8 +145,13 @@ export async function searchFiles(dir: string, query: string): Promise<string> {
     }
   };
   await walk(dir);
-  if (hits.length === 0) return `No matches for "${query}".`;
-  return hits.join('\n') + (cut || hits.length >= MAX_HITS ? '\n…[more matches not shown; search for something more specific]' : '');
+  // "No matches" is only true for what was looked at.
+  const notes = [
+    ...(hits.length >= MAX_HITS ? ['…[more matches not shown; search for something more specific]'] : []),
+    ...(tooMany ? [`…[stopped after ${MAX_FILES} files: the rest of the folder was not searched]`] : []),
+    ...(skipped.length ? [`…[not searched, too big or not readable: ${skipped.slice(0, 5).join(', ')}${skipped.length > 5 ? ` and ${skipped.length - 5} more` : ''}]`] : []),
+  ];
+  return [...(hits.length ? hits : [`No matches for "${query}".`]), ...notes].join('\n');
 }
 
 const CODE_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.go', '.rs', '.java', '.cs', '.cpp', '.c', '.h']);

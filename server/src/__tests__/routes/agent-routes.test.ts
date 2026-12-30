@@ -63,11 +63,25 @@ describe('/api/agent', () => {
     expect((await request(app, 'POST', '/api/agent/runs/nope/stop', { token })).status).toBe(404);
   });
 
+  it('makes a skill from a finished job when asked, and only answers an open offer', async () => {
+    setAgentChatForTests(async (_m, tools) => (tools.length ? { content: 'done', toolCalls: [], model: 'fake' } : { content: '{"worth": false}', toolCalls: [], model: 'fake' }));
+    const { id } = (await request(app, 'POST', '/api/agent/runs', { token, body: { task: 'x', folder: dir } })).body;
+    const get = async () => (await request(app, 'GET', `/api/agent/runs/${id}`, { token })).body;
+    for (let i = 0; i < 100 && (await get()).status !== 'done'; i++) await new Promise(r => setTimeout(r, 20));
+    expect((await request(app, 'POST', `/api/agent/runs/${id}/lesson`, { token, body: { save: true } })).status).toBe(409);
+    expect((await request(app, 'POST', `/api/agent/runs/${id}/learn`, { token })).status).toBe(202);
+    for (let i = 0; i < 100 && (await get()).lesson?.state !== 'nothing'; i++) await new Promise(r => setTimeout(r, 20));
+    expect((await get()).lesson.state).toBe('nothing');
+    expect((await request(app, 'POST', '/api/agent/runs/none/learn', { token })).status).toBe(404);
+    expect((await request(app, 'POST', `/api/agent/runs/${id}/learn`)).status).toBe(401);
+  });
+
   it('approving for session skips prompts for subsequent steps and follow-ups, but not new runs', async () => {
     let n = 0;
     const replies = [
       { content: null, toolCalls: [{ name: 'write_file', args: { path: 's1.txt', content: '1' } }], model: 'fake' },
       { content: null, toolCalls: [{ name: 'write_file', args: { path: 's2.txt', content: '2' } }], model: 'fake' },
+      { content: 'done', toolCalls: [], model: 'fake' }, // two files written: it is asked to look at them once
       { content: 'done 1', toolCalls: [], model: 'fake' },
       { content: null, toolCalls: [{ name: 'write_file', args: { path: 's3.txt', content: '3' } }], model: 'fake' },
       { content: 'done 2', toolCalls: [], model: 'fake' },

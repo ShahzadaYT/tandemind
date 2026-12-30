@@ -19,11 +19,12 @@ import { useChat } from '@/hooks/use-chat'
 import { useChatModels } from '@/hooks/use-chat-models'
 import { useDictation, useVoiceStatus, type SpeechUse } from '@/hooks/use-dictation'
 import { useSearchReadiness } from '@/hooks/use-search-readiness'
+import { useStagedFiles } from '@/hooks/use-staged-files'
 import { useI18n } from '@/i18n'
 import { apiFetch } from '@/lib/api'
 import { extractArtifacts } from '@/lib/artifacts'
 import { useChatCommands } from '@/lib/chat-commands'
-import { MAX_ATTACHMENTS, estimateTokens, imageRefs, ingest, toMessageFile, type Staged } from '@/lib/chat-files'
+import { estimateTokens, imageRefs, toMessageFile } from '@/lib/chat-files'
 import { readSampling, writeSampling, type SamplingSettings } from '@/lib/playground-sampling'
 import { searchReadinessHint } from '@/lib/search'
 import { appendDictation } from '@/lib/transcription'
@@ -33,33 +34,6 @@ import { canTranscribe } from '@/lib/voice'
 
 const PROMPT_KEY = 'playground.systemPrompt'
 const SEARCH_KEY = 'playground.webSearch'
-
-/** Files for the next message. Each is read by the server as soon as it is added. */
-function useStagedFiles(target: 'local' | 'cloud') {
-  const [files, setFiles] = useState<Staged[]>([])
-  const now = useRef<Staged[]>([])
-  const set = (next: Staged[]) => { now.current = next; setFiles(next) }
-  const drop = (gone: Staged[]) => gone.forEach(f => { f.abort.abort(); if (f.preview) URL.revokeObjectURL(f.preview) })
-  useEffect(() => () => drop(now.current), [])
-  const remove = (id: string) => { drop(now.current.filter(f => f.id === id)); set(now.current.filter(f => f.id !== id)) }
-  return {
-    files,
-    remove,
-    clear: () => { drop(now.current); set([]) },
-    add: (picked: File[]) => {
-      const room = MAX_ATTACHMENTS - now.current.length
-      if (picked.length > room) toast.info(`A message can carry ${MAX_ATTACHMENTS} files. ${room > 0 ? `Only the first ${room} were added.` : 'Remove one first.'}`)
-      for (const file of picked.slice(0, Math.max(0, room))) {
-        const item: Staged = { id: crypto.randomUUID(), name: file.name, size: file.size, abort: new AbortController(), ...(file.type.startsWith('image/') ? { preview: URL.createObjectURL(file) } : {}) }
-        set([...now.current, item])
-        ingest(file, target, item.abort.signal).then(done => {
-          done.warnings?.forEach(w => toast.info(w))
-          set(now.current.map(f => (f.id === item.id ? { ...f, file: done } : f)))
-        }).catch(err => { if (!item.abort.signal.aborted) { toast.error((err as Error).message); remove(item.id) } })
-      }
-    },
-  }
-}
 
 export default function ChatPage() {
   const { t } = useI18n()

@@ -32,6 +32,8 @@ const bodySchema = z.object({
 });
 
 const bad = (res: Response, status: number, message: string) => res.status(status).json({ error: { message } });
+// What gets started or called: trust was given to this, not to the name.
+const target = (e: ExtensionConfig) => JSON.stringify([e.transport, e.command ?? '', e.args ?? [], e.cwd ?? '', e.url ?? '', Object.entries(e.env ?? {}).sort(), Object.entries(e.headers ?? {}).sort()]);
 const find = (list: ExtensionConfig[], req: Request) => list.findIndex(e => e.id === String(req.params.id));
 
 extensionsRouter.get('/', (_req, res) => { res.json(loadExtensions().map(publicExtension)); });
@@ -56,6 +58,7 @@ extensionsRouter.put('/:id', (req, res) => {
   if (i < 0) return bad(res, 404, 'Extension not found');
   const old = list[i];
   list[i] = { ...p.data, id: old.id, enabled: old.enabled, env: mergeSecrets(p.data.env, old.env), headers: mergeSecrets(p.data.headers, old.headers) };
+  if (old.trusted && target(old) === target(list[i])) list[i].trusted = true;
   saveExtensions(list);
   res.json(publicExtension(list[i]));
 });
@@ -67,6 +70,17 @@ extensionsRouter.post('/:id/enabled', (req, res) => {
   const i = find(list, req);
   if (i < 0) return bad(res, 404, 'Extension not found');
   list[i].enabled = p.data.enabled;
+  saveExtensions(list);
+  res.json(publicExtension(list[i]));
+});
+
+extensionsRouter.post('/:id/trusted', (req, res) => {
+  const p = z.object({ trusted: z.boolean() }).strict().safeParse(req.body ?? {});
+  if (!p.success) return bad(res, 400, 'Invalid request');
+  const list = loadExtensions();
+  const i = find(list, req);
+  if (i < 0) return bad(res, 404, 'Extension not found');
+  list[i].trusted = p.data.trusted;
   saveExtensions(list);
   res.json(publicExtension(list[i]));
 });

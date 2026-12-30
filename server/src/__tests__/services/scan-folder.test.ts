@@ -1,9 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { initDb } from '../../db/index.js';
-import { modelFolders, scanFolder } from '../../services/engine.js';
+import { listModels, modelAt, modelFolders, scanFolder, setExtraFolders } from '../../services/engine.js';
 
 // The smallest file the scanner accepts as a chat model: a GGUF header naming an architecture and a layer count.
 function gguf(file: string): void {
@@ -56,5 +56,30 @@ describe('scanFolder', () => {
   it('a missing folder and a whole drive are refused in plain words', () => {
     expect(() => scanFolder(path.join(root, 'nope'))).toThrow('folder not found');
     expect(() => scanFolder(path.parse(root).root)).toThrow('whole drive');
+  });
+  it('does not walk a big folder again for every look, and still finds what is new', async () => {
+    const big = path.join(root, 'workspace');
+    const names = () => listModels().map(m => m.name).filter(n => /-pc$/.test(n));
+    gguf(path.join(big, 'hub', 'models--a--b', 'snapshots', '1', 'alpha-pc.gguf'));
+    gguf(path.join(big, 'tool', 'weights', 'beta-pc.gguf'));
+    fs.mkdirSync(path.join(big, 'code', 'src'), { recursive: true });
+    setExtraFolders([big]);
+    expect(names()).toEqual(['alpha-pc', 'beta-pc']);
+
+    const read = vi.spyOn(fs, 'readdirSync');
+    expect(names()).toEqual(['alpha-pc', 'beta-pc']);
+    expect(read.mock.calls.map(c => String(c[0]))).not.toContain(path.join(big, 'code', 'src'));
+    read.mockRestore();
+
+    // a download into the same cache is there at once; a file somewhere new when it is asked for, or at the next search
+    gguf(path.join(big, 'hub', 'models--c--d', 'snapshots', '1', 'gamma-pc.gguf'));
+    const late = path.join(big, 'code', 'src', 'delta-pc.gguf');
+    gguf(late);
+    expect(names()).toEqual(['alpha-pc', 'beta-pc', 'gamma-pc']);
+    expect(modelAt(late)?.name).toBe('delta-pc');
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 11 * 60_000);
+    names();
+    await vi.waitFor(() => expect(names()).toContain('delta-pc'));
+    later.mockRestore();
   });
 });

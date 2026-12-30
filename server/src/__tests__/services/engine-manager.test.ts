@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
@@ -11,7 +11,7 @@ vi.hoisted(() => { process.env.LOCALHUB_ENGINE_PORT = '31496'; });
 
 import { createApp } from '../../app.js';
 import { getDb, getSetting, getUnifiedApiKey, initDb, setSetting } from '../../db/index.js';
-import { cardLent, checkIdle, engineState, fitCard, lendCard, loadModel, setExtraFolders, setIdleMinutes, unloadModel, useLocalModel } from '../../services/engine.js';
+import { cardLent, checkIdle, engineState, fitCard, lendCard, loadModel, lookAtCard, setCardReaderForTests, setExtraFolders, setIdleMinutes, useCardAnyway, unloadModel, useLocalModel } from '../../services/engine.js';
 
 function gguf(): Buffer {
   const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
@@ -103,6 +103,59 @@ describe('a render borrows the card', () => {
     res.emit('close');
     await lending;
     expect(engineState().status).toBe('idle');
+  });
+
+  describe('a program that never asks', () => {
+    let load = 0;
+    beforeEach(() => { load = 0; setCardReaderForTests(async () => ({ users: [{ pid: 4242, name: 'SomeGame', load }], othersMiB: 9000, freeMiB: 3000 })); });
+    afterEach(() => setCardReaderForTests(null));
+    const look = async (n = 3) => { for (let i = 0; i < n; i++) await lookAtCard(getDb()); };
+
+    it('gets the card after the running answer, and the screen says who has it', async () => {
+      await ready('Alpha-Chat');
+      const res = request(say('Hello'));
+      await useLocalModel(getDb(), res, undefined);
+      load = 95;
+      await look();
+      expect(engineState()).toMatchObject({ status: 'ready', card: { by: 'SomeGame' } });
+      res.emit('close');
+      await until(() => engineState().status === 'idle');
+      expect(engineState().status).toBe('idle');
+      const plain = request(say('What is a good name for a bakery?'));
+      await useLocalModel(getDb(), plain, undefined);
+      expect((plain as any).hubNote).toBe('pc-busy');
+    });
+
+    it('a private message waits before the model is loaded on top of it, until the person says use it anyway', async () => {
+      await unloadModel(getDb());
+      setSetting('hub_last_model', 'alpha-chat');
+      load = 95;
+      let done = false;
+      const secret = request(say('Keep this private: my diary'));
+      const waiting = useLocalModel(getDb(), secret, 'local/alpha-chat').then(() => { done = true; });
+      await until(() => !!engineState().card);
+      await new Promise(r => setTimeout(r, 500));
+      expect(done).toBe(false);
+      expect(engineState()).toMatchObject({ status: 'idle', card: { by: 'SomeGame' } });
+      expect(useCardAnyway()).toBe(true);
+      await waiting;
+      expect(engineState().status).toBe('ready');
+      secret.emit('close');
+    }, 15_000);
+  });
+
+  it('starts the load again when a render took the card in the middle of it', async () => {
+    await unloadModel(getDb());
+    const res = request(say('Keep this private: my diary'));
+    const waiting = useLocalModel(getDb(), res, 'local/alpha-chat');
+    while (engineState().status !== 'loading') await new Promise(r => setTimeout(r, 1));
+    await lendCard(getDb(), 60);
+    expect(engineState().status).toBe('idle');
+    await new Promise(r => setTimeout(r, 400));
+    await lendCard(getDb(), 0);
+    await waiting;
+    expect(engineState().status).toBe('ready');
+    res.emit('close');
   });
 
   it('puts as many experts on the card as fit, keeps the cache, and never parks more than the person chose', () => {

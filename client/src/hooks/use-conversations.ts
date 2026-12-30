@@ -25,6 +25,9 @@ export function useConversations() {
     conversations,
     activeId: onChat ? activeId : null,
     open: (id: number | null) => {
+      // An agent's work is saved here as text. Its own page has the photos, the files and the reply box.
+      const agent = id === null ? undefined : Object.keys(localStorage).find(k => k.startsWith('agent.history.') && localStorage.getItem(k) === String(id))?.slice('agent.history.'.length)
+      if (agent) { localStorage.setItem('agent.thread', agent); chatCommand({ do: 'agent', id: agent }); navigate('/agent'); return }
       if (onChat) chatCommand(id === null ? { do: 'new' } : { do: 'open', id })
       else { writeActiveConversationId(id); navigate('/') }
     },

@@ -31,7 +31,7 @@ export default function AgentPage() {
     return TABS.find(([id]) => id === asked)?.[0] ?? 'chat'
   })
   const saved = () => { void qc.invalidateQueries({ queryKey: ['playground-conversations'] }) }
-  useChatCommands(c => { if (c.do === 'inspector') inspector.toggle() })
+  useChatCommands(c => { if (c.do === 'inspector') inspector.toggle(); if (c.do === 'agent') setTab('chat') })
 
   const onKeys = (e: KeyboardEvent) => {
     const at = TABS.findIndex(([id]) => id === tab)

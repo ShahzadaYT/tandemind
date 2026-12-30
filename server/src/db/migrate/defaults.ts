@@ -66,6 +66,7 @@ import * as agentRuns from '../migrations/20261216_000001_agent_runs.js';
 import * as localHubKeyPrefix from '../migrations/20261216_000002_local_hub_key_prefix.js';
 import * as attachmentsV2 from '../migrations/20261229_000001_attachments_v2.js';
 import * as memories from '../migrations/20261229_000002_memories.js';
+import * as memoryOutcomes from '../migrations/20261229_000003_memory_outcomes.js';
 
 export interface MigrationModule {
   up(db: Db): void;
@@ -143,6 +144,7 @@ export const AGENT_RUNS_FILENAME = '20261216_000001_agent_runs.ts';
 export const LOCAL_HUB_KEY_PREFIX_FILENAME = '20261216_000002_local_hub_key_prefix.ts';
 export const ATTACHMENTS_V2_FILENAME = '20261229_000001_attachments_v2.ts';
 export const MEMORIES_FILENAME = '20261229_000002_memories.ts';
+export const MEMORY_OUTCOMES_FILENAME = '20261229_000003_memory_outcomes.ts';
 
 export const DEFAULT_MIGRATIONS: readonly DefaultMigration[] = [
   { filename: LEGACY_BASELINE_FILENAME, module: legacyBaseline },
@@ -212,4 +214,5 @@ export const DEFAULT_MIGRATIONS: readonly DefaultMigration[] = [
   { filename: LOCAL_HUB_KEY_PREFIX_FILENAME, module: localHubKeyPrefix },
   { filename: ATTACHMENTS_V2_FILENAME, module: attachmentsV2 },
   { filename: MEMORIES_FILENAME, module: memories },
+  { filename: MEMORY_OUTCOMES_FILENAME, module: memoryOutcomes },
 ];

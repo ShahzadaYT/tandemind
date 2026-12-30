@@ -270,12 +270,15 @@ function textOf(r: ChatCompletionResponse): string {
   return typeof content === 'string' ? content : '';
 }
 
+/** Reading a long conversation, thinking and writing a file all happen inside one answer on this PC. */
+const LOCAL_ANSWER_MS = 5 * 60_000;
+
 function localDeps(target: LocalTarget, sampling: CompletionOptions): HubDeps['local'] {
   const provider = resolveProvider('custom', target.baseUrl);
   if (!provider) throw new HubError('local backend is not configured', 503, 'hub_private_unavailable');
   return async (messages, signal) => {
     try {
-      const response = await provider.chatCompletion(target.secret, messages, target.modelId, { ...sampling, signal });
+      const response = await provider.chatCompletion(target.secret, messages, target.modelId, { ...sampling, signal, timeoutMs: LOCAL_ANSWER_MS });
       return { text: textOf(response), response };
     } catch (err: any) {
       throw new HubError(`local backend failed: ${err?.message ?? 'unknown error'}`, 502, 'hub_local_failed');
@@ -295,10 +298,12 @@ export function cloudViaGateway(models: string[], sampling: CompletionOptions, p
     // An answer is worth trying every model for: free ones are rate-limited in bunches, and
     // stopping after a few fails while others work. A review is optional, so it stays short.
     const deadline = Date.now() + (o?.answer ? 180_000 : 120_000);
+    const patience = sampling.tools ? 120_000 : 60_000;
+    let cutOff: { text: string; response: ChatCompletionResponse } | null = null;
     for (const model of o?.answer ? models : models.slice(0, CLOUD_TRIES)) {
-      if (o?.signal?.aborted || Date.now() > deadline) return null;
+      if (o?.signal?.aborted || Date.now() > deadline) return cutOff;
       const body = o?.answer
-        ? { ...sampling, model, messages, max_tokens: sampling.max_tokens ?? 2500 }
+        ? { ...sampling, model, messages, max_tokens: sampling.max_tokens ?? (sampling.tools ? 8192 : 2500) } // a tool call can hold a whole file
         : { model, messages, temperature: 0, max_tokens: 2500 };
       try {
         const res = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
@@ -306,7 +311,7 @@ export function cloudViaGateway(models: string[], sampling: CompletionOptions, p
           // 'off': this inner call must route as usual, not re-enter the Home page's mode.
           headers: { 'content-type': 'application/json', authorization: `Bearer ${getUnifiedApiKey()}`, 'x-hub-mode': 'off' },
           body: JSON.stringify(body),
-          signal: o?.signal ? AbortSignal.any([o.signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000),
+          signal: o?.signal ? AbortSignal.any([o.signal, AbortSignal.timeout(patience)]) : AbortSignal.timeout(patience),
         });
         if (!res.ok) {
           console.warn(`[hub] cloud ${model} answered ${res.status}: ${(await res.text()).slice(0, 160)}`);
@@ -324,12 +329,14 @@ export function cloudViaGateway(models: string[], sampling: CompletionOptions, p
           console.warn(`[hub] cloud ${model} returned no content (reasoning model out of tokens?)`);
           continue;
         }
+        // Cut off at the length limit: another model may finish it.
+        if (o?.answer && response.choices?.[0]?.finish_reason === 'length') { cutOff ??= { text, response }; continue; }
         return { text, response };
       } catch (err: any) {
         if (!o?.signal?.aborted) console.warn(`[hub] cloud ${model} failed: ${err?.message ?? err}`);
       }
     }
-    return null;
+    return cutOff;
   };
 }
 

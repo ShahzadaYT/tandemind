@@ -29,6 +29,7 @@ beforeEach(() => {
     if (u.endsWith('/enabled')) { store[0].enabled = body.enabled; return store[0] }
     if (o?.method === 'PUT') return { ...store[0], ...body }
     if (o?.method === 'DELETE') { store.splice(0, 1); return { success: true } }
+    if (u.endsWith('/trusted')) { store[0].trusted = body.trusted; return store[0] }
     return {}
   })
 })
@@ -69,6 +70,12 @@ describe('ExtensionsPanel', () => {
     await click(container.querySelector('[aria-label="Use Files in Agent"]'))
     expect(calls('POST', '/e1/enabled')[0]).toBeTruthy()
     expect(JSON.parse(calls('POST', '/e1/enabled')[0][1].body)).toEqual({ enabled: true })
+  })
+
+  it('trusting calls the API', async () => {
+    await mount()
+    await click(container.querySelector('[aria-label="Trust Files"]'))
+    expect(JSON.parse(calls('POST', '/e1/trusted')[0][1].body)).toEqual({ trusted: true })
   })
 
   it('adds a command extension from the form (needs a name and command)', async () => {

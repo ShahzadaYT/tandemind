@@ -60,6 +60,8 @@ export interface Engine {
     note?: string
     lastUsed?: number
     idleMinutes?: number
+    watch?: boolean
+    speed?: { last?: number; usual?: number }
   }
 }
 interface LocalEndpoint { baseUrl: string; keyId: number; reachable: boolean; registered: string[]; live: string[]; error?: string }
@@ -98,7 +100,7 @@ export function ErrorText({ children }: { children: ReactNode }) {
 }
 
 /** The one standout on the screen: what is running and how full the GPU is. */
-export function EnginePanel({ data, onUnload, onIdle, busy, ref }: { data: Engine; onUnload: () => void; onIdle: (minutes: number) => void; busy: boolean; ref: Ref<HTMLDivElement> }) {
+export function EnginePanel({ data, onUnload, onIdle, onWatch, busy, ref }: { data: Engine; onUnload: () => void; onIdle: (minutes: number) => void; onWatch?: (on: boolean) => void; busy: boolean; ref: Ref<HTMLDivElement> }) {
   const idleId = useId()
   const { state, gpu } = data
   const used = gpu ? gpu.totalMiB - gpu.freeMiB : 0
@@ -139,6 +141,13 @@ export function EnginePanel({ data, onUnload, onIdle, busy, ref }: { data: Engin
           {IDLE.map(n => <option key={n} value={n}>{n === 0 ? 'Never' : `${n} min`}</option>)}
         </select>
       </div>
+      {onWatch && (
+        <label className="mt-2 flex items-start gap-2 text-xs text-muted-foreground">
+          <input type="checkbox" className="mt-0.5 accent-primary" checked={state.watch !== false} onChange={e => onWatch(e.target.checked)} />
+          <span>Make room when a game or a render needs the graphics card, and come back after it</span>
+        </label>
+      )}
+      {state.status === 'ready' && state.speed?.usual && <p className="mt-2 text-xs text-muted-foreground tabular-nums">Writes about {Math.round(state.speed.usual)} tokens a second with these settings{state.speed.last && state.speed.last < state.speed.usual * 0.6 ? `, now only ${Math.round(state.speed.last)}` : ''}.</p>}
       {gpu ? (
         <div className="mt-4">
           <div className="mb-1 flex flex-wrap justify-between gap-x-3 text-xs text-muted-foreground">
@@ -377,6 +386,7 @@ export function useLocalHub() {
     onSettled: refresh,
   })
   const unload = useMutation({ mutationFn: () => post('/api/engine/unload'), onSettled: refresh })
+  const watch = useMutation({ mutationFn: (on: boolean) => post('/api/engine/card', { watch: on }), onSettled: refresh, onError: err => toast.error(message(err)) })
   const idle = useMutation({ mutationFn: (minutes: number) => post('/api/engine/idle', { minutes }, 'PUT'), onSettled: refresh, onError: err => toast.error(message(err)) })
   const pref = useMutation({ mutationFn: (p: string) => post('/api/local/route-pref', { pref: p }, 'PUT'), onSettled: refresh, onError: err => toast.error(message(err)) })
   // One choice sets both server settings: where the first answer comes from, and who checks it.
@@ -387,7 +397,7 @@ export function useLocalHub() {
   })
   const mode = useMutation({ mutationFn: (m: string) => post('/api/local/default-mode', { mode: m }, 'PUT'), onSettled: refresh, onError: err => toast.error(message(err)) })
   const setReview = useMutation({ mutationFn: (model: string | null) => post('/api/local/review-model', { model }, 'PUT'), onSuccess: refresh, onError: err => toast.error(message(err)) })
-  return { context, setContext, engine, status, refresh, post, load, unload, idle, pref, mode, answer, setReview }
+  return { context, setContext, engine, status, refresh, post, load, unload, idle, watch, pref, mode, answer, setReview }
 }
 
 /** One real question, so you know the model answers before an app depends on it. */
@@ -440,7 +450,7 @@ export function EngineAndSwitch() {
   const hub = useLocalHub()
   const ids = { review: useId() }
   const panel = useRef<HTMLDivElement>(null)
-  const { engine, status: statusQ, unload, idle, mode, answer, setReview } = hub
+  const { engine, status: statusQ, unload, idle, watch, mode, answer, setReview } = hub
   const data = engine.data
   const review = statusQ.data
   return (
@@ -454,7 +464,7 @@ export function EngineAndSwitch() {
         </div>
       ) : (
         <>
-          <EnginePanel ref={panel} data={data} onUnload={() => { panel.current?.focus(); unload.mutate() }} onIdle={n => idle.mutate(n)} busy={unload.isPending} />
+          <EnginePanel ref={panel} data={data} onUnload={() => { panel.current?.focus(); unload.mutate() }} onIdle={n => idle.mutate(n)} onWatch={on => watch.mutate(on)} busy={unload.isPending} />
           <QuickTest modelId={data.state.model?.id} />
           <Suggestions engine={data} status={review} />
         </>

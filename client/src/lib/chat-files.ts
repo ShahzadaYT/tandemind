@@ -40,11 +40,11 @@ export interface Staged {
   abort: AbortController
 }
 
-export async function ingest(file: File, target: 'local' | 'cloud', signal: AbortSignal): Promise<Ingested> {
+export async function ingest(file: File, target: 'local' | 'cloud', signal: AbortSignal, keep = false): Promise<Ingested> {
   const form = new FormData()
   form.append('files', file, file.name)
   const token = getToken()
-  const res = await fetch(`${API_BASE}/api/attachments/ingest?targetMode=${target}`, {
+  const res = await fetch(`${API_BASE}/api/attachments/ingest?targetMode=${target}${keep ? '&keep=1' : ''}`, {
     method: 'POST', body: form, signal, headers: token ? { Authorization: `Bearer ${token}` } : {},
   })
   const body = await res.json().catch(() => null) as { attachments?: Ingested[]; error?: { message?: string } } | null

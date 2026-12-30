@@ -21,15 +21,20 @@ export interface ExtensionConfig {
   url?: string;
   headers?: Record<string, string>;
   enabled: boolean;
+  /** The person said its tools that only read may run without asking. */
+  trusted?: boolean;
 }
 
-export interface ExtTool { name: string; description: string; inputSchema: Record<string, unknown> }
+export interface ExtTool { name: string; description: string; inputSchema: Record<string, unknown>; readOnly?: boolean }
 
 export const MASK = '••••';
 const INIT_TIMEOUT_MS = 20_000;
 const CALL_TIMEOUT_MS = 60_000;
 const PROTOCOL = '2025-03-26';
 const MAX_RESULT = 12_000;
+const PICTURE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+const MAX_PICTURE = 28_000_000; // base64 characters
+type OnImage = (picture: { data: Buffer; mime: string }) => void;
 
 // ---------------------------------------------------------------- store
 // One encrypted blob in the settings table (env values and headers can hold
@@ -78,6 +83,8 @@ export class McpConnection {
   private stderr = '';
   private sessionId?: string;
   private closed = false;
+  /** The program of a stdio extension has ended: nothing more can be sent to it. */
+  ended = false;
   constructor(private cfg: ExtensionConfig) {}
 
   async connect(): Promise<void> {
@@ -94,7 +101,9 @@ export class McpConnection {
     for (let i = 0; i < 5; i++) {
       const r = await this.request('tools/list', cursor ? { cursor } : {}, INIT_TIMEOUT_MS);
       for (const t of r?.tools ?? []) {
-        if (typeof t?.name === 'string') out.push({ name: t.name, description: String(t.description ?? '').slice(0, 600), inputSchema: t.inputSchema && typeof t.inputSchema === 'object' ? t.inputSchema : { type: 'object', properties: {} } });
+        if (typeof t?.name === 'string') out.push({ name: t.name, description: String(t.description ?? '').slice(0, 600), inputSchema: t.inputSchema && typeof t.inputSchema === 'object' ? t.inputSchema : { type: 'object', properties: {} },
+          // The extension's own claim: only a real `true` counts, and "destructive" wins.
+          readOnly: t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint !== true });
       }
       cursor = r?.nextCursor;
       if (!cursor) break;
@@ -102,19 +111,27 @@ export class McpConnection {
     return out;
   }
 
-  async callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+  async callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal, max = MAX_RESULT, onImage?: OnImage): Promise<string> {
     const r = await this.request('tools/call', { name, arguments: args }, CALL_TIMEOUT_MS, signal);
+    if (onImage) {
+      for (const c of r?.content ?? []) {
+        if (c?.type === 'image' && PICTURE_TYPES.includes(c.mimeType) && typeof c.data === 'string' && c.data.length <= MAX_PICTURE) onImage({ data: Buffer.from(c.data, 'base64'), mime: c.mimeType });
+      }
+    }
     const text = (r?.content ?? []).map((c: any) => (c?.type === 'text' ? String(c.text) : `[${c?.type ?? 'content'}]`)).join('\n') || JSON.stringify(r?.structuredContent ?? r ?? {});
-    const clipped = text.length > MAX_RESULT ? `${text.slice(0, MAX_RESULT)}\n…[truncated]` : text;
+    const clipped = text.length > max ? `${text.slice(0, max)}\n…[truncated]` : text;
     if (r?.isError) throw new Error(clipped || 'The extension reported an error');
     return clipped;
   }
+
+  /** The answers above say the extension never saw the call, so sending it once more cannot do anything twice. */
+  static neverArrived = (e: unknown) => /HTTP 404|ECONNREFUSED/.test(`${(e as Error)?.message} ${((e as any)?.cause as any)?.code ?? ''}`);
 
   close(): void {
     this.closed = true;
     for (const p of this.pending.values()) p.reject(new Error('Connection closed'));
     this.pending.clear();
-    if (this.child?.pid) {
+    if (this.child?.pid && !this.ended) {
       if (process.platform === 'win32') spawn('taskkill', ['/pid', String(this.child.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true });
       else { try { this.child.kill('SIGKILL'); } catch { /* gone */ } }
     }
@@ -144,8 +161,10 @@ export class McpConnection {
       }
     });
     this.child.stderr!.on('data', (d: Buffer) => { if (this.stderr.length < 2000) this.stderr += d.toString('utf8'); });
-    this.child.on('error', e => this.fail(e));
-    this.child.on('close', code => { if (!this.closed) this.fail(new Error(`The extension exited (code ${code}).${this.stderr ? ` ${this.stderr.trim().slice(0, 300)}` : ''}`)); });
+    // Writing to a program that has just ended fails here too; without a listener that would take the whole server down.
+    this.child.stdin!.on('error', e => this.fail(e));
+    this.child.on('error', e => { this.ended = true; this.fail(e); });
+    this.child.on('close', code => { this.ended = true; if (!this.closed) this.fail(new Error(`The extension exited (code ${code}).${this.stderr ? ` ${this.stderr.trim().slice(0, 300)}` : ''}`)); });
   }
 
   private fail(e: Error) {
@@ -232,45 +251,66 @@ export async function testExtension(cfg: ExtensionConfig): Promise<{ ok: true; t
 
 // ---------------------------------------------------------------- for the agent
 
-export interface AgentExtTool { name: string; server: string; tool: string; description: string; inputSchema: Record<string, unknown> }
+export interface AgentExtTool { name: string; server: string; tool: string; description: string; inputSchema: Record<string, unknown>; noQuestion?: boolean }
 export interface AgentExtensions {
   tools: AgentExtTool[];
   /** servers that failed to start: shown in the step log, the run goes on without them */
   errors: string[];
-  call(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<string>;
+  /** max: how many characters of the answer to keep (default 12,000) */
+  call(name: string, args: Record<string, unknown>, signal: AbortSignal, max?: number, onImage?: OnImage): Promise<string>;
   close(): void;
 }
 
-const MAX_EXT_TOOLS = 40;
+const MAX_EXT_TOOLS = 400;
 
 /** Open every enabled extension and expose its tools as ext_<server>_<tool>. */
 export async function openEnabledExtensions(list: ExtensionConfig[] = loadExtensions()): Promise<AgentExtensions> {
-  const conns = new Map<string, { conn: McpConnection; tool: string; server: string }>();
+  /** One per extension; `link.conn` changes when a restarted extension is connected again. */
+  const links: { cfg: ExtensionConfig; conn: McpConnection }[] = [];
+  const conns = new Map<string, { link: { cfg: ExtensionConfig; conn: McpConnection }; tool: string }>();
   const tools: AgentExtTool[] = [];
   const errors: string[] = [];
-  for (const cfg of list.filter(e => e.enabled)) {
-    const conn = new McpConnection(cfg);
-    try {
-      await conn.connect();
-      for (const t of await conn.listTools()) {
-        if (tools.length >= MAX_EXT_TOOLS) break;
+  // All at once: a slow one costs its own time only.
+  const opened = await Promise.all(list.filter(e => e.enabled).map(async cfg => {
+    const link = { cfg, conn: new McpConnection(cfg) };
+    links.push(link);
+    try { await link.conn.connect(); return { cfg, link, found: await link.conn.listTools() }; }
+    catch (e) { link.conn.close(); errors.push(`${cfg.name}: ${e instanceof Error ? e.message : String(e)}`); return null; }
+  }));
+  for (const o of opened) {
+    if (!o) continue;
+    const { cfg, link, found } = o;
+    {
+      for (const t of found) {
+        if (tools.length >= MAX_EXT_TOOLS) { errors.push(`${cfg.name}: only the first ${MAX_EXT_TOOLS} tools are used`); break; }
         const name = `ext_${slug(cfg.name)}_${slug(t.name)}`.slice(0, 60);
         if (conns.has(name)) continue;
-        conns.set(name, { conn, tool: t.name, server: cfg.name });
-        tools.push({ name, server: cfg.name, tool: t.name, description: t.description, inputSchema: t.inputSchema });
+        conns.set(name, { link, tool: t.name });
+        tools.push({ name, server: cfg.name, tool: t.name, description: t.description, inputSchema: t.inputSchema, noQuestion: !!(t.readOnly && cfg.trusted) });
       }
-    } catch (e) {
-      conn.close();
-      errors.push(`${cfg.name}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
   return {
     tools, errors,
-    call: (name, args, signal) => {
+    call: async (name, args, signal, max, onImage) => {
       const c = conns.get(name);
       if (!c) throw new Error(`Unknown tool: ${name}`);
-      return c.conn.callTool(c.tool, args, signal);
+      const again = async () => {
+        const fresh = new McpConnection(c.link.cfg);
+        try { await fresh.connect(); } catch (e) { fresh.close(); throw e; }
+        c.link.conn.close();
+        c.link.conn = fresh;
+      };
+      // Its program ended after the last call: start it again. One that ends during a call is not asked twice, the call may have been done.
+      if (c.link.conn.ended && !signal.aborted) await again();
+      try { return await c.link.conn.callTool(c.tool, args, signal, max, onImage); }
+      catch (e) {
+        // The extension was restarted and does not know this session, or is just coming back: connect again, once.
+        if (signal.aborted || !McpConnection.neverArrived(e)) throw e;
+        try { await again(); } catch { throw e; }
+        return c.link.conn.callTool(c.tool, args, signal, max, onImage);
+      }
     },
-    close: () => { for (const c of new Set([...conns.values()].map(v => v.conn))) c.close(); },
+    close: () => { for (const l of links) l.conn.close(); },
   };
 }

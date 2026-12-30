@@ -908,7 +908,7 @@ async function dispatchRpc(msg: JsonRpcRequest, id: number | string | null, req:
       return rpcResult(id, {
         protocolVersion: PROTOCOL_VERSION,
         capabilities: { tools: {} },
-        serverInfo: { name: 'tandemind', version: '1.4.0' },
+        serverInfo: { name: 'tandemind', version: '1.4.3' },
         instructions: "Tandemind gives you models on the user's own PC and free cloud models. Use ask_local for work that should stay on their computer, ask_cloud for a free cloud model, second_opinion to check an answer, and delegate_task / agent_run_status to hand off folder work to Tandemind's built-in agent.",
       });
     }

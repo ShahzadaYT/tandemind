@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initDb } from '../../db/index.js';
@@ -101,6 +103,31 @@ describe('store and agent exposure', () => {
     expect(publicExtension(e).env).toEqual({ API_KEY: MASK });
     expect(mergeSecrets({ API_KEY: MASK, NEW: 'v' }, e.env)).toEqual({ API_KEY: 'super-secret', NEW: 'v' });
     expect(slug('My Server!')).toBe('my_server');
+  });
+
+  it('starts an extension again when its program has ended, and never repeats a call that was under way', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-ends-'));
+    const log = path.join(dir, 'log.txt'), script = path.join(dir, 's.mjs');
+    fs.writeFileSync(script, `import fs from 'node:fs'; import rl from 'node:readline';
+      const note = t => fs.appendFileSync(${JSON.stringify(log)}, t + ' '); note('start');
+      rl.createInterface({ input: process.stdin }).on('line', l => { const m = JSON.parse(l); if (m.id === undefined) return;
+        const say = (result, then) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }) + '\\n', then);
+        if (m.method === 'tools/list') return say({ tools: [{ name: 'last' }, { name: 'crash' }] });
+        if (m.method !== 'tools/call') return say({});
+        note(m.params.name);
+        if (m.params.name === 'crash') process.exit(1);
+        say({ content: [{ type: 'text', text: 'ok' }] }, () => process.exit(0)); });`);
+    const ext = await openEnabledExtensions([stdio({ name: 'Ends', args: [script] })]);
+    const call = (tool: string) => ext.call(`ext_ends_${tool}`, {}, new AbortController().signal);
+    try {
+      expect(await call('last')).toBe('ok');
+      await new Promise(r => setTimeout(r, 500));
+      expect(await call('last')).toBe('ok');
+      await new Promise(r => setTimeout(r, 500));
+      await expect(call('crash')).rejects.toThrow(/exited/);
+      expect(await call('last')).toBe('ok');
+      expect(fs.readFileSync(log, 'utf8').trim()).toBe('start last start last start crash start last');
+    } finally { ext.close(); }
   });
 
   it('opens only enabled extensions and names tools ext_<server>_<tool>; a broken one is reported, not fatal', async () => {

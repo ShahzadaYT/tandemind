@@ -7,8 +7,9 @@ import { getDb } from '../db/index.js';
 import { loadConfig } from '../lib/config.js';
 import { LocalLaneError } from '../services/local-lane.js';
 import { verifiedManifest } from '../services/hf-models.js';
-import { switchTo,
-  engineBaseUrl, engineState, findEngine, setIdleMinutes, modelFolders, planModel, readGpu, readGpuCached, scanModelsCached, scanFolder, recommendSettings, reapOrphan, savedChoice, suggestSettings, freeRamMiB, reclaimableMiB, scanModels, setExtraFolders, unloadModel,
+import { setWatch } from '../services/card-watch.js';
+import { switchTo, useCardAnyway,
+  engineBaseUrl, engineState, findEngine, setIdleMinutes, modelFolders, planModel, readGpu, readGpuCached, scanModelsCached, scanFolder, recommendSettings, reapOrphan, savedChoice, suggestSettings, freeRamMiB, reclaimableMiB, modelAt, setExtraFolders, unloadModel,
 } from '../services/engine.js';
 
 export const engineRouter = Router();
@@ -70,7 +71,7 @@ engineRouter.post('/estimate', async (req: Request, res: Response) => {
   const body = z.object({ path: z.string().min(1), context: z.number().int().positive().optional(), settings: settingsSchema.optional(), auto: z.boolean().optional() }).safeParse(req.body);
   if (!body.success) { res.status(400).json({ error: { message: 'path is required' } }); return; }
   try {
-    const model = scanModels(modelFolders()).find(m => m.path === body.data.path);
+    const model = modelAt(body.data.path);
     if (!model) { res.status(404).json({ error: { message: 'unknown model file' } }); return; }
     const gpu = await readGpu();
     const context = Math.min(body.data.context ?? savedChoice(model.id).context ?? 8192, model.maxContext);
@@ -127,6 +128,15 @@ engineRouter.put('/folders', (req: Request, res: Response) => {
     setExtraFolders(body.data.folders);
     res.json({ folders: modelFolders() });
   } catch (err) { fail(res, err); }
+});
+
+// POST /api/engine/card { now?: true, watch?: boolean }: use the card although another program works on it, or switch the watching on or off.
+engineRouter.post('/card', (req: Request, res: Response) => {
+  const body = z.object({ now: z.literal(true).optional(), watch: z.boolean().optional() }).strict().safeParse(req.body);
+  if (!body.success) { res.status(400).json({ error: { message: 'Invalid request' } }); return; }
+  if (body.data.watch !== undefined) setWatch(body.data.watch);
+  if (body.data.now) useCardAnyway();
+  res.json(engineState());
 });
 
 // PUT /api/engine/idle { minutes }: unload after this many idle minutes (0 = never).

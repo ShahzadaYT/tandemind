@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react'
 // What the sidebar, the command palette and the keyboard ask of the open Chat page.
 export type ChatCommand =
   | { do: 'new' }
-  | { do: 'open'; id: number }
+  | { do: 'agent'; id: string } | { do: 'open'; id: number }
   | { do: 'renamed'; id: number; title: string }
   | { do: 'deleted'; id: number }
   | { do: 'dictate' }

@@ -7,14 +7,18 @@ import { z } from 'zod';
 import { getDb, getUnifiedApiKey } from '../db/index.js';
 import { defaultHubMode, pickLocalTarget, reviewCandidates } from '../services/hub-modes.js';
 import { routePref } from '../services/route-pref.js';
-import { engineState, scanModelsCached } from '../services/engine.js';
+import { engineState, lendCard, scanModelsCached } from '../services/engine.js';
 import { recoverFolders } from '../services/agent-sandbox.js';
 import { hubDataDir } from '../services/engine-install.js';
-import { loadExtensions, openEnabledExtensions, type AgentExtensions } from '../services/mcp-client.js';
+import { loadExtensions, openEnabledExtensions, slug, type AgentExtensions } from '../services/mcp-client.js';
 import { deleteThread, listThreads, reviveStored, threadRuns } from '../services/agent-store.js';
+import { localLook, type LookFn } from '../services/agent-review.js';
+import { dropFiles, keptFile, publicResults } from '../services/agent-media.js';
 import {
-  AgentError, answerApproval, getRun, undoRunChanges, hubChat, listRuns, startRun, stopRun, toolList, type ChatFn,
+  AgentError, answerApproval, answerLesson, learnFrom, followResults, getRun, isLooking, judgeResult, lookAtResults, rateRun, refreshResults, undoRunChanges, hubChat, listRuns, startRun, stopRun, toolList, type ChatFn,
 } from '../services/agent.js';
+
+import { listAllowed, removeAllowed } from '../services/agent-allowed.js';
 
 // /api/agent: start a run, poll it, approve or deny the pending step, stop.
 // Mounted behind the dashboard session gate. The agent calls this same server's
@@ -26,6 +30,8 @@ try { recoverFolders(); } catch (e) { console.warn(`[agent] could not check for 
 
 // Tests replace the model with a scripted one.
 let chatOverride: ChatFn | null = null;
+let lookOverride: LookFn | null = null;
+export function setAgentLookForTests(fn: LookFn | null): void { lookOverride = fn; }
 export function setAgentChatForTests(fn: ChatFn | null): void { chatOverride = fn; }
 
 export const startSchema = z.object({
@@ -42,6 +48,8 @@ export const startSchema = z.object({
   skills: z.array(z.string().max(60)).max(30).optional(),
   // Extension ids to use; omitted = every switched-on extension. A switched-off one is never used.
   extensions: z.array(z.string().max(80)).max(20).optional(),
+  // Files attached to this message, uploaded before with /api/attachments/ingest?keep=1.
+  files: z.array(z.object({ id: z.string().regex(/^[0-9a-f]{64}$/), name: z.string().min(1).max(255) }).strict()).max(10).optional(),
 }).strict();
 export type StartInput = z.infer<typeof startSchema>;
 
@@ -50,18 +58,26 @@ export function launchRun(port: number, input: StartInput, opts: { scheduled?: b
   const base = `http://127.0.0.1:${port}`;
   const list = loadExtensions().filter(e => e.enabled && (!input.extensions || input.extensions.includes(e.id)));
   // Only touch the extension code when at least one is in play.
-  const open = list.length > 0 ? (): Promise<AgentExtensions> => openEnabledExtensions(list) : undefined;
+  // `tools`: only the extensions these tools belong to (asking after a render must not start all the others).
+  const open = list.length > 0 ? (tools?: string[]): Promise<AgentExtensions> => openEnabledExtensions(tools ? list.filter(e => tools.some(t => t.startsWith(`ext_${slug(e.name)}_`))) : list) : undefined;
   const { extensions: _ids, ...rest } = input;
-  return startRun(rest, chatOverride ?? hubChat(base, getUnifiedApiKey()), open, {
-    ...opts,
+  const run = startRun(rest, chatOverride ?? hubChat(base, getUnifiedApiKey()), open && (() => open()), {
+    ...opts, learn: !!opts.save && !opts.scheduled,
     cloudReady: () => reviewCandidates(getDb()).length > 0,
     routing: {
       privateOnly: () => routePref() === 'local-only',
+      canSee: model => { const id = pickLocalTarget(getDb(), model)?.modelId; const e = engineState(); return !!(scanModelsCached().find(m => m.id === id)?.mmproj || (e.status === 'ready' && e.model?.id === id && e.model?.hasVision)); },
       contextTokens: () => { const e = engineState(); return e.status === 'ready' ? e.context ?? null : null; },
       checkMode: () => { const m = defaultHubMode(); return m === 'draft-review' || m === 'cloud-review' ? m : null; },
     },
     isLocalModel: name => pickLocalTarget(getDb(), name)?.modelId === name || scanModelsCached().some(m => m.id === name.replace(/^local\//, '')),
   });
+  // Lent for a minute: MythicFrame extends that while it renders and gives the card back when it is done.
+  if (open && (lookOverride || !chatOverride)) {
+    void followResults(run.id, open, async () => { if (engineState().status === 'ready') await lendCard(getDb(), 60); }, lookOverride ?? localLook(base, getUnifiedApiKey()))
+      .catch(e => console.warn(`[agent] could not follow a render: ${e instanceof Error ? e.message : String(e)}`));
+  }
+  return run;
 }
 
 const bad = (res: Response, status: number, message: string) => res.status(status).json({ error: { message } });
@@ -94,7 +110,10 @@ const runsOf = (root: string) => {
   return threadRuns(root).map(r => live.get(r.id) ?? reviveStored(r));
 };
 
-agentRouter.get('/threads', (_req, res) => { res.json(listThreads()); });
+agentRouter.get('/threads', (_req, res) => { 
+  const waiting = new Set(listRuns().filter(r => r.status === 'waiting').map(r => r.root ?? r.id));
+  res.json(listThreads().map(t => ({ ...t, waiting: waiting.has(t.id) })));
+});
 
 agentRouter.get('/threads/:root', (req, res) => {
   const runs = runsOf(String(req.params.root));
@@ -104,8 +123,10 @@ agentRouter.get('/threads/:root', (req, res) => {
 
 agentRouter.delete('/threads/:root', (req, res) => {
   const root = String(req.params.root);
-  if (runsOf(root).some(r => r.status === 'running' || r.status === 'waiting')) return bad(res, 409, 'The agent is still working in this conversation. Press Stop first.');
+  const runs = runsOf(root);
+  if (runs.some(r => r.status === 'running' || r.status === 'waiting')) return bad(res, 409, 'The agent is still working in this conversation. Press Stop first.');
   if (!deleteThread(root)) return bad(res, 404, 'Conversation not found');
+  dropFiles(runs.flatMap(r => [...(r.files?.map(f => f.id) ?? []), ...(r.seen ?? [])]));
   res.json({ success: true });
 });
 
@@ -115,13 +136,50 @@ agentRouter.get('/runs/:id', (req, res) => {
   res.json(run);
 });
 
-agentRouter.post('/runs/:id/approve', (req, res) => {
-  const parsed = z.object({ stepId: z.number().int(), approve: z.boolean(), unprotected: z.boolean().optional(), session: z.boolean().optional() }).strict().safeParse(req.body ?? {});
-  if (!parsed.success) return bad(res, 400, 'Invalid approval');
-  if (!getRun(String(req.params.id))) return bad(res, 404, 'Run not found');
-  if (!answerApproval(String(req.params.id), parsed.data.stepId, parsed.data.approve, parsed.data.unprotected, parsed.data.session)) return bad(res, 409, 'Nothing is waiting for that approval');
+// Photos and clips made for a message, and the files attached to it. The page never sends a path: it asks by run and
+// number, or by the file's own id.
+const sendMedia = (res: Response, file: string | undefined) => {
+  if (!file || !fs.existsSync(file)) return bad(res, 404, 'That file is no longer on this PC');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  // MythicFrame keeps its work in a folder that starts with a dot.
+  res.sendFile(file, { dotfiles: 'allow', cacheControl: false });
+};
+
+agentRouter.get('/files/:id', (req, res) => { sendMedia(res, keptFile(String(req.params.id))?.path); });
+
+agentRouter.get('/runs/:id/results', async (req, res) => {
+  const id = String(req.params.id);
+  if (!getRun(id)) return bad(res, 404, 'Run not found');
+  // An extension that is closed right now is not an error: what is known is still shown.
+  const run = await refreshResults(id, () => openEnabledExtensions()).catch(() => getRun(id));
+  if (lookOverride || !chatOverride) lookAtResults(id, lookOverride ?? localLook(`http://127.0.0.1:${req.socket.localPort!}`, getUnifiedApiKey()));
+  res.json({ results: publicResults(run?.results, isLooking) });
+});
+
+agentRouter.get('/runs/:id/results/:n/file', (req, res) => {
+  const r = getRun(String(req.params.id))?.results?.[Number(req.params.n)];
+  sendMedia(res, r?.state === 'done' ? r.path : undefined);
+});
+
+agentRouter.post('/runs/:id/results/:n/verdict', (req, res) => {
+  const parsed = z.object({ verdict: z.enum(['used', 'changed']) }).strict().safeParse(req.body ?? {});
+  if (!parsed.success) return bad(res, 400, 'Invalid answer');
+  if (!judgeResult(String(req.params.id), Number(req.params.n), parsed.data.verdict)) return bad(res, 404, 'Result not found');
   res.json({ success: true });
 });
+
+agentRouter.post('/runs/:id/approve', (req, res) => {
+  const parsed = z.object({ stepId: z.number().int(), approve: z.boolean(), unprotected: z.boolean().optional(), session: z.boolean().optional(), always: z.boolean().optional() }).strict().safeParse(req.body ?? {});
+  if (!parsed.success) return bad(res, 400, 'Invalid approval');
+  if (!getRun(String(req.params.id))) return bad(res, 404, 'Run not found');
+  if (!answerApproval(String(req.params.id), parsed.data.stepId, parsed.data.approve, parsed.data.unprotected, parsed.data.session, parsed.data.always)) return bad(res, 409, 'Nothing is waiting for that approval');
+  res.json({ success: true });
+});
+
+/** What may run without a question, for each folder. The person takes it back here. */
+agentRouter.get('/allowed', (_req, res) => { res.json({ allowed: listAllowed() }); });
+agentRouter.delete('/allowed/:id', (req, res) => removeAllowed(Number(req.params.id)) ? res.json({ success: true }) : bad(res, 404, 'That permission is already gone'));
 
 agentRouter.post('/runs/:id/undo', async (req, res) => {
   if (!getRun(String(req.params.id))) return bad(res, 404, 'Run not found');
@@ -177,6 +235,22 @@ const feedbackSchema = z.object({
 }).strict();
 export const feedbackFile = () => path.join(!process.env.LOCALHUB_DATA_DIR && process.env.VITEST ? path.join(os.tmpdir(), 'localhub-vitest') : hubDataDir(), 'agent-feedback.jsonl');
 
+// Write down what this job taught (asked for by the person), and the answer to what was written.
+agentRouter.post('/runs/:id/learn', (req, res) => {
+  const run = getRun(String(req.params.id));
+  if (!run) return bad(res, 404, 'Run not found');
+  if (run.status === 'running' || run.status === 'waiting') return bad(res, 409, 'The agent is still working on this.');
+  if (run.lesson?.state !== 'thinking') void learnFrom(run.id, chatOverride ?? hubChat(`http://127.0.0.1:${req.socket.localPort!}`, getUnifiedApiKey()));
+  res.status(202).json({ success: true });
+});
+agentRouter.post('/runs/:id/lesson', (req, res) => {
+  const p = z.object({ save: z.boolean() }).strict().safeParse(req.body ?? {});
+  if (!p.success) return bad(res, 400, 'Say whether to save it');
+  const run = answerLesson(String(req.params.id), p.data.save);
+  if (!run) return bad(res, 409, 'There is nothing to answer any more');
+  res.json(run.lesson);
+});
+
 agentRouter.post('/runs/:id/feedback', (req, res) => {
   const parsed = feedbackSchema.safeParse(req.body ?? {});
   if (!parsed.success) return bad(res, 400, 'Invalid feedback');
@@ -185,5 +259,6 @@ agentRouter.post('/runs/:id/feedback', (req, res) => {
   const file = feedbackFile();
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.appendFileSync(file, `${JSON.stringify({ at: Date.now(), runId: run.id, task: run.task, model: run.model ?? null, status: run.status, ...parsed.data })}\n`);
+  if (parsed.data.stepId === undefined || run.steps.find(x => x.id === parsed.data.stepId)?.kind === 'final') rateRun(run, parsed.data.rating);
   res.status(201).json({ success: true });
 });

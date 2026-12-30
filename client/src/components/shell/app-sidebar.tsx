@@ -116,7 +116,7 @@ function Panel({ open, toggle, onGo, onSettings }: { open: boolean; toggle?: () 
             const active = n.on(pathname)
             return (
               <li key={n.to}><Link to={n.to} onClick={onGo} aria-current={active ? 'page' : undefined} aria-label={open ? undefined : n.label} title={open ? undefined : n.label} className={row(active)}>
-                <n.icon className={`size-4 shrink-0 ${active ? 'text-primary' : ''}`} aria-hidden />{open && <>{n.label}{n.to === '/agent' && <WaitingBadge />}</>}
+                <n.icon className={`size-4 shrink-0 ${active ? 'text-primary' : ''}`} aria-hidden />{open && <>{n.label}{n.to === '/agent' && <WaitingBadge all />}</>}
               </Link></li>
             )
           })}

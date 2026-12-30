@@ -2,6 +2,7 @@ import { Router } from 'express';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { getDb, getSetting, setSetting } from '../db/index.js';
+import { MAX_NOTEBOOK, deleteNotebook, listNotebooks, readNotebook, writeNotebook } from '../services/agent-notebook.js';
 import { MEMORY_KINDS, forget, listMemories, memoryBlock, remember, updateMemory, type MemoryKind } from '../services/memory.js';
 
 // /api/memory: what Tandemind keeps between chats (see services/memory.ts). Dashboard session only.
@@ -34,6 +35,17 @@ memoryRouter.post('/context', (req, res) => {
   if (!p.success) return bad(res, 400, 'query is required');
   res.json({ text: memoryBlock(getDb(), { query: p.data.query, cloud: !p.data.local }) });
 });
+
+/** Tandemind's own files about the folders it worked in. The person may read, change and delete them. */
+memoryRouter.get('/files', (_req, res) => { res.json({ files: listNotebooks() }); });
+memoryRouter.put('/files/:id', (req, res) => {
+  const p = z.object({ text: z.string().min(1).max(MAX_NOTEBOOK) }).strict().safeParse(req.body ?? {});
+  if (!p.success) return bad(res, 400, 'The file is empty or too long');
+  if (readNotebook(req.params.id) === null) return bad(res, 404, 'That file is gone');
+  writeNotebook(req.params.id, p.data.text);
+  res.json({ success: true });
+});
+memoryRouter.delete('/files/:id', (req, res) => deleteNotebook(req.params.id) ? res.json({ success: true }) : bad(res, 404, 'That file is gone'));
 
 memoryRouter.patch('/:id', (req, res) => {
   const p = z.object({ text: z.string().min(1).max(2000), status: z.literal('active'), pinned: z.boolean() }).partial().strict().safeParse(req.body ?? {});

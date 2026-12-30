@@ -30,6 +30,13 @@ function revive(json: string): AgentRun {
   return run;
 }
 
+/** At start nothing can be running yet: say so in the list too, instead of only when such a conversation is opened. */
+export function settleOldRuns(): number {
+  const rows = getDb().prepare(`SELECT id, run_json FROM agent_runs WHERE json_extract(run_json, '$.status') IN ('running', 'waiting')`).all() as { id: string; run_json: string }[];
+  for (const r of rows) getDb().prepare('UPDATE agent_runs SET run_json = ? WHERE id = ?').run(JSON.stringify(revive(r.run_json)), r.id);
+  return rows.length;
+}
+
 export function loadRun(id: string): { run: AgentRun; messages: ChatMessage[] } | null {
   try {
     const row = getDb().prepare('SELECT run_json, messages_json FROM agent_runs WHERE id = ?').get(id) as { run_json: string; messages_json: string } | undefined;

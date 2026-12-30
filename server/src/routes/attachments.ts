@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import fs from 'node:fs';
 import multer from 'multer';
 import { getDb } from '../db/index.js';
+import { keepFile } from '../services/agent-media.js';
 import { ACCEPTED_EXTENSIONS, IngestError, ingestFile, uploadFolder, type IngestedAttachment } from '../services/attachment-ingest.js';
 
 export const attachmentsRouter = Router();
@@ -31,7 +32,12 @@ attachmentsRouter.post('/ingest', (req: Request, res: Response) => {
       const failed: { filename: string; message: string }[] = [];
       for (const f of files) {
         if (res.destroyed) return; // the person took it back: stop working on it
-        try { attachments.push(await ingestFile(getDb(), f.path, f.originalname, f.mimetype, local)); }
+        try {
+          const read = await ingestFile(getDb(), f.path, f.originalname, f.mimetype, local);
+          // The Agent hands files on to other programs, which need the file itself.
+          if (req.query.keep === '1') keepFile(read, f.path);
+          attachments.push(read);
+        }
         catch (e) { failed.push({ filename: f.originalname, message: e instanceof IngestError ? e.message : `${f.originalname} could not be read.` }); }
       }
       res.status(attachments.length ? 200 : 422).json({ attachments, failed, ...(attachments.length ? {} : { error: { message: failed.map(f => f.message).join(' ') } }) });

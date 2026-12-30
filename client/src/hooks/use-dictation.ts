@@ -10,7 +10,7 @@ export type SpeechUse = 'dictate' | 'search'
 export function useVoiceStatus() {
   return useQuery<VoiceStatus>({
     queryKey: ['voice-status'], queryFn: () => apiFetch('/api/voice/status'),
-    refetchInterval: q => (q.state.data?.localWhisper.downloading ? 1000 : false),
+    refetchInterval: q => (q.state.data?.localWhisper?.downloading ? 1000 : false),
   })
 }
 

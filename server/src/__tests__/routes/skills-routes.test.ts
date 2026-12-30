@@ -105,9 +105,10 @@ describe('/api/skills and the agent', () => {
 
   it('long skills are cut in the prompt and total size is bounded', () => {
     const big = { id: 'big', name: 'Big', description: '', enabled: true, files: 1, bytes: 1, body: 'x'.repeat(MAX_SKILL_PROMPT * 2), fileList: ['SKILL.md'] };
-    const out = skillsPrompt([big, { ...big, id: 'b2' }, { ...big, id: 'b3' }, { ...big, id: 'b4' }]);
+    const out = skillsPrompt([big, { ...big, id: 'b2' }, { ...big, id: 'b3' }, { ...big, id: 'b4' }], 'something big');
     expect(out.length).toBeLessThan(26000);
     expect(out).toContain('read the rest with read_skill_file');
+    expect(out).toContain('- b4: Big'); // what did not fit is still named, so it can be opened
   });
 
   it('deleting removes the files', async () => {

@@ -30,7 +30,8 @@ import {
   startOidcAuthorization,
 } from '../services/oidc.js';
 import { setupCodeMatches, clearSetupCode } from '../lib/setup-code.js';
-import { isLoopbackRequest } from '../lib/loopback.js';
+import os from 'node:os';
+import { isHomeAddress, isLoopbackRequest, isTrustedDevice } from '../lib/loopback.js';
 import { isLocalDockerSetupRequest } from '../lib/docker-local.js';
 import { generateResetCode, resetCodeMatches, clearResetCode } from '../lib/reset-code.js';
 
@@ -140,9 +141,10 @@ const isLoopbackRemote = (req: Request): boolean => isLoopbackRequest(req);
 // Guards, all required:
 //  - FREEAPI_DESKTOP=1: only the desktop embedder sets it; web/Docker installs
 //    keep their login.
-//  - Loopback socket with no remote forwarded hop (isLoopbackRemote), so LAN
-//    access mode and a local reverse proxy never hand out sessions.
-//  - A localhost Host header: a DNS-rebinding page (evil.example resolving to
+//  - This PC, or a device on the home network after the owner switched on "Use from
+//    other devices at home" (isTrustedDevice). Never through a proxy, and the older
+//    LAN access mode for API clients still hands out nothing.
+//  - A localhost Host header, or for a home device this PC's address or name: a DNS-rebinding page (evil.example resolving to
 //    127.0.0.1) is same-origin to the browser but still sends its own name.
 //  - Not cross-site: another site's page can fire a request at 127.0.0.1, and
 //    Sec-Fetch-Site / Origin say so.
@@ -157,27 +159,34 @@ function hostnameOf(hostHeader: string | undefined): string | null {
   }
 }
 
+// The names a home device can reach this PC by. Not any name: see DNS rebinding above.
+function isHomeHost(host: string): boolean {
+  const name = os.hostname().toLowerCase();
+  return isHomeAddress(host) || host === name || host === `${name}.local`;
+}
+
 function isCrossSite(req: Request): boolean {
   const site = req.headers['sec-fetch-site'];
   if (typeof site === 'string' && site !== 'same-origin' && site !== 'none') return true;
   const origin = req.headers.origin;
   if (typeof origin === 'string' && origin !== 'null') {
-    let originHost: string;
+    let from: URL;
     try {
-      originHost = new URL(origin).hostname.toLowerCase();
+      from = new URL(origin);
     } catch {
       return true;
     }
-    if (!LOCAL_HOSTNAMES.has(originHost)) return true;
+    // A page this server sent is fine whatever address was used; so is any page of this PC.
+    if (from.host.toLowerCase() !== req.headers.host?.toLowerCase() && !(isLoopbackRemote(req) && LOCAL_HOSTNAMES.has(from.hostname.toLowerCase()))) return true;
   }
   return false;
 }
 
 export function desktopSignInAllowed(req: Request): boolean {
   if (process.env.FREEAPI_DESKTOP !== '1') return false;
-  if (!isLoopbackRemote(req)) return false;
+  if (!isTrustedDevice(req)) return false;
   const host = hostnameOf(req.headers.host);
-  if (!host || !LOCAL_HOSTNAMES.has(host)) return false;
+  if (!host || !(isLoopbackRemote(req) ? LOCAL_HOSTNAMES.has(host) || (process.env.TANDEMIND_HOME_NETWORK === '1' && isHomeHost(host)) : isHomeHost(host))) return false;
   return !isCrossSite(req);
 }
 

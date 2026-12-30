@@ -45,7 +45,7 @@ import type { Db } from '../db/types.js';
 import type { Platform } from '@freellmapi/shared/types.js';
 import { parseModelScope } from '../lib/model-scope.js';
 import { KEY_PROXY_URL_ERROR, KEY_PROXY_URL_MAX, decryptProxyUrl, encryptProxyUrl, isValidKeyProxyUrl, maskProxyUrl } from '../lib/key-proxy.js';
-import { isLoopbackRequest } from '../lib/loopback.js';
+import { isTrustedDevice } from '../lib/loopback.js';
 import { availableKeylessProviders, dismissAvailableKeylessProviders, enableAvailableKeylessProviders } from '../services/keyless-defaults.js';
 
 export const keysRouter = Router();
@@ -644,21 +644,15 @@ keysRouter.delete('/:id/cooldowns/checkin', (req: Request, res: Response) => {
   res.json({ cleared: clearApinexCheckinCooldownsForKey(id) });
 });
 
-// Is the caller connecting from this machine? The socket peer decides, and a
-// same-host reverse proxy's own X-Forwarded-For hop can withdraw locality but
-// never grant it (lib/loopback.ts, #1884). Reading the socket alone made every
-// request through such a proxy look local.
-const isLoopbackRemote = (req: Request): boolean => isLoopbackRequest(req);
-
 // #786: the desktop build has no user-set password (its machine user's password
 // is random and never shown), so re-verification would lock desktop users out of
 // reading their own keys. The embedder marks the process
 // (desktop/src/server-host.ts) and the two plaintext-key endpoints below skip
-// re-auth for it — but ONLY for a request from this machine. The desktop app can
-// bind 0.0.0.0 through its LAN-access toggle, and a remote viewer on that LAN
-// still has to prove the password before it can lift a key.
+// re-auth for it — but ONLY for a request from this machine, or from a home device
+// once the owner opened the whole app to those (isTrustedDevice, #1884). With just the
+// LAN-access toggle a remote viewer still has to prove the password.
 function skipsReauth(req: Request): boolean {
-  return process.env.FREEAPI_DESKTOP === '1' && isLoopbackRemote(req);
+  return process.env.FREEAPI_DESKTOP === '1' && isTrustedDevice(req);
 }
 
 // Re-verify the dashboard password for a plaintext-key endpoint (export,

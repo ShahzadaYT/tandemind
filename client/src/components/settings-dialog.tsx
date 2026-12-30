@@ -1,5 +1,6 @@
 import { ProblemReportRow } from '@/components/problem-report-row'
 import { AppUpdateRow } from '@/components/app-update-row'
+import { HomeNetworkRow } from '@/components/home-network-row'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   BookOpen,
@@ -656,6 +657,7 @@ function GeneralSection({ open }: { open: boolean }) {
           />
         )}
       />
+      <HomeNetworkRow />
       <AppUpdateRow />
       <ProblemReportRow />
       {loginItem.enabled !== null && (

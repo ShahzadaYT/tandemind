@@ -28,8 +28,7 @@ const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
 
 // #786: the desktop build has no user-set password to re-enter, and its server
 // skips re-auth for local requests, so the password step is skipped here too.
-// Only the Electron preload sets this flag: a browser reaching the same desktop
-// server over LAN still walks through the step, and the server still checks it.
+// A browser tab is told by the server instead (`desktop` in /api/auth/status).
 const isDesktopApp = typeof window !== 'undefined'
   && (window as Window & { __FREEAPI_DESKTOP__?: boolean }).__FREEAPI_DESKTOP__ === true
 
@@ -86,7 +85,10 @@ export function ExportKeysDialog({ open, onOpenChange }: { open: boolean; onOpen
     queryFn: () => apiFetch('/api/keys'),
   })
 
-  const isOidcPasswordless = !isDesktopApp
+  // The server says `desktop` to a browser it lets in without a password: on this PC, or a
+  // home device once the owner allowed those. It skips the check for the same callers.
+  const noPassword = isDesktopApp || authStatus?.desktop === true
+  const isOidcPasswordless = !noPassword
     && authStatus?.authSource === 'oidc'
     && authStatus?.hasLocalPassword === false
   const hasFreshOidcReauth = isOidcPasswordless
@@ -261,13 +263,13 @@ export function ExportKeysDialog({ open, onOpenChange }: { open: boolean; onOpen
           <Button
             type="button"
             className="w-full"
-            onClick={() => (isDesktopApp || hasFreshOidcReauth ? handleExport() : setStep('password'))}
+            onClick={() => (noPassword || hasFreshOidcReauth ? handleExport() : setStep('password'))}
             disabled={exportCount === 0 || exporting}
           >
             <Download className="size-3.5" />
             {exporting ? t('keys.exporting') : t('keys.exportDownload')}
           </Button>
-          {(isDesktopApp || hasFreshOidcReauth) && error && <FieldError error={error} />}
+          {(noPassword || hasFreshOidcReauth) && error && <FieldError error={error} />}
         </div>
         )}
       </DialogPopup>

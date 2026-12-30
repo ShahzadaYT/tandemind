@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach } from 'vitest';
+import os from 'node:os';
 import http from 'node:http';
 import express, { type Express } from 'express';
 import { authRouter } from '../../routes/auth.js';
@@ -113,5 +114,36 @@ describe('POST /api/auth/desktop-session (#1399)', () => {
     expect((await call(app(), 'POST', '/api/auth/desktop-session', { 'sec-fetch-site': 'cross-site' })).status).toBe(403);
     expect((await call(app(), 'POST', '/api/auth/desktop-session', { origin: 'https://evil.example' })).status).toBe(403);
     expect(userCount()).toBe(0);
+  });
+
+  describe('from a device at home', () => {
+    const PC = '192.168.1.161:31416';
+    const open = (from: string, headers: Record<string, string> = {}) =>
+      call(app(from), 'POST', '/api/auth/desktop-session', { host: PC, origin: `http://${PC}`, ...headers });
+    beforeEach(() => { process.env.TANDEMIND_HOME_NETWORK = '1'; });
+    afterEach(() => { delete process.env.TANDEMIND_HOME_NETWORK; });
+
+    it('signs a phone or laptop in without a password, by address or PC name', async () => {
+      const phone = '::ffff:192.168.1.20';
+      expect((await call(app(phone), 'GET', '/api/auth/status', { host: PC })).body.desktop).toBe(true);
+      expect(validateSession((await open(phone)).body.token)?.email).toBe('desktop@localhost');
+      const named = `${os.hostname()}:31416`;
+      expect((await open('10.0.0.4', { host: named, origin: `http://${named.toLowerCase()}` })).status).toBe(200);
+    });
+
+    it('lets nobody in while the setting is off', async () => {
+      delete process.env.TANDEMIND_HOME_NETWORK;
+      expect((await open('192.168.1.20')).status).toBe(403);
+    });
+
+    it('refuses the internet, proxies, and other websites open on a home device', async () => {
+      for (const from of ['8.8.8.8', '172.32.0.1', '100.64.0.1', '192.168.1.999']) expect((await open(from)).status, from).toBe(403);
+      const phone = '192.168.1.20';
+      for (const h of [{ 'x-forwarded-for': '8.8.8.8' }, { 'x-forwarded-for': '192.168.1.7' }, { forwarded: 'for=8.8.8.8' }, { 'x-real-ip': '8.8.8.8' },
+        { origin: 'https://evil.example' }, { origin: 'http://192.168.1.161:8080' }, { origin: 'http://localhost:31416' }, { 'sec-fetch-site': 'cross-site' },
+        { host: 'evil.example:31416', origin: 'http://evil.example:31416' }]) {
+        expect((await open(phone, h as unknown as Record<string, string>)).status, JSON.stringify(h)).toBe(403);
+      }
+    });
   });
 });

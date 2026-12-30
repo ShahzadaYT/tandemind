@@ -16,9 +16,7 @@ import type { AuthStatus } from '@/components/auth-gate'
 // password is random and never shown), so the re-verification dialog would
 // lock desktop users out of copying a full key. The desktop server skips
 // re-auth (FREEAPI_DESKTOP) for local requests, so here we just hide the
-// password field. Only the Electron preload sets this flag, so a browser
-// reaching the same desktop server over LAN still gets the field — and the
-// server still demands the password from it.
+// password field. A browser tab is told by the server instead (`desktop` in /api/auth/status).
 const isDesktopApp = typeof window !== 'undefined'
   && (window as Window & { __FREEAPI_DESKTOP__?: boolean }).__FREEAPI_DESKTOP__ === true
 
@@ -53,7 +51,10 @@ export function CopyKeyDialog({
   // copy, and disappears again with the dialog.
   const [revealed, setRevealed] = useState<string | null>(null)
 
-  const isOidcPasswordless = !isDesktopApp
+  // The server says `desktop` to a browser it lets in without a password: on this PC, or a
+  // home device once the owner allowed those. It skips the check for the same callers.
+  const noPassword = isDesktopApp || authStatus?.desktop === true
+  const isOidcPasswordless = !noPassword
     && authStatus?.authSource === 'oidc'
     && authStatus?.hasLocalPassword === false
   const hasFreshOidcReauth = isOidcPasswordless
@@ -87,7 +88,7 @@ export function CopyKeyDialog({
         method: 'POST',
         // Desktop loopback and freshly step-up-verified OIDC sessions omit the
         // password header; password accounts still prove their password.
-        headers: isDesktopApp || isOidcPasswordless ? undefined : { 'x-reauth-password': password },
+        headers: noPassword || isOidcPasswordless ? undefined : { 'x-reauth-password': password },
       })
       // A plain-HTTP LAN origin has no Clipboard API at all, so this falls back
       // to execCommand rather than throwing (#734). If even that fails the key
@@ -124,7 +125,7 @@ export function CopyKeyDialog({
         </code>
 
         <form onSubmit={submit} className="mt-4 space-y-4">
-          {!isDesktopApp && !isOidcPasswordless && (
+          {!noPassword && !isOidcPasswordless && (
             <div className="space-y-1.5">
               <Label className="text-xs" htmlFor="reveal-password">{t('auth.password')}</Label>
               <Input
@@ -144,7 +145,7 @@ export function CopyKeyDialog({
               {t('auth.oidcReauthHint', { provider: providerName })}
             </p>
           )}
-          {(isDesktopApp || isOidcPasswordless) && error && <FieldError error={error} />}
+          {(noPassword || isOidcPasswordless) && error && <FieldError error={error} />}
 
           <div className="flex items-center justify-end gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
@@ -156,7 +157,7 @@ export function CopyKeyDialog({
                 {t('auth.reverifyWithSso', { provider: providerName })}
               </Button>
             ) : (
-              <Button type="submit" size="sm" disabled={(!isDesktopApp && !isOidcPasswordless && !password) || busy}>
+              <Button type="submit" size="sm" disabled={(!noPassword && !isOidcPasswordless && !password) || busy}>
                 <Copy className="size-3.5" />
                 {t('keys.copyKey')}
               </Button>

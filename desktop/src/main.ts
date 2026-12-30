@@ -1,8 +1,10 @@
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, desktopCapturer, Notification, dialog, ipcMain, clipboard, nativeTheme, net, screen, shell, type Tray } from 'electron';
 import { startServer, onApprovalNeeded, ensureSessionToken, getUnifiedApiKey, isAutoUpdateCheckEnabled, backupBeforeUpdate, outboundProxyUrl, setCatalogFallbackFetch } from './server.mjs';
 import { loadConfig, saveConfig } from './config.js';
+import { homeUrls } from './home-urls.js';
 import { installFileLogger } from './logger.js';
 import { buildTray, refreshTrayLocale, refreshTrayMenu } from './tray.js';
 import { trayIsInMenuBar } from './tray-visibility.js';
@@ -167,6 +169,13 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.handle('freeapi:copy-api-key', () => clipboard.writeText(getUnifiedApiKey()));
   ipcMain.handle('freeapi:get-login-item', () => app.getLoginItemSettings(LOGIN_ITEM).openAtLogin);
   ipcMain.handle('freeapi:set-login-item', (_e, open: boolean) => app.setLoginItemSettings({ ...LOGIN_ITEM, openAtLogin: open }));
+  ipcMain.handle('localhub:get-home-network', () => ({ on: loadConfig().homeNetwork ?? false, urls: homeUrls(os.networkInterfaces(), resolvedPort) }));
+  // The bind address is fixed when the server starts, so the app restarts.
+  ipcMain.handle('localhub:set-home-network', (_e, on: unknown) => {
+    saveConfig({ ...loadConfig(), homeNetwork: on === true });
+    app.relaunch();
+    app.quit();
+  });
   ipcMain.handle('freeapi:quit', () => app.quit());
   ipcMain.handle('localhub:pick-folder', async (e, start: unknown) => {
     const options = {
@@ -303,7 +312,9 @@ if (!app.requestSingleInstanceLock()) {
     // devices can reach it (#442, #418). Off by default — 127.0.0.1 keeps the
     // API local-only. The bind host is fixed at listen() time, so the tray
     // toggle persists the flag and relaunches.
-    const host = cfg.lanAccess ? '0.0.0.0' : '127.0.0.1';
+    const host = cfg.lanAccess || cfg.homeNetwork ? '0.0.0.0' : '127.0.0.1';
+    if (cfg.homeNetwork) process.env.TANDEMIND_HOME_NETWORK = '1';
+    else delete process.env.TANDEMIND_HOME_NETWORK;
 
     // The bundled server runs in THIS process, so handing it the shell's own
     // version is both the cheapest and the most authoritative answer for the

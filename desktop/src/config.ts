@@ -12,6 +12,10 @@ export interface DesktopConfig {
   // on the LAN / Tailscale can reach it (#442, #418). Off by default: exposes
   // the API, guarded only by the unified key. Applied at next server start.
   lanAccess?: boolean;
+  // "Use from other devices at home": the whole app opens in a browser on the home
+  // network, without a password. Its own setting, so an existing lanAccess (API clients
+  // with a key) never turns into this by itself.
+  homeNetwork?: boolean;
   // App version the "macOS is hiding your menu-bar icon" notice was last shown
   // for (#807). Explaining the fix once per version is enough; the tray can stay
   // hidden for as long as the user wants it hidden.

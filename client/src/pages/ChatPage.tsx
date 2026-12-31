@@ -70,7 +70,7 @@ export default function ChatPage() {
     let said = 0
     void chat.send(text, { search: search.available, onText: soFar => { speaker?.push(soFar.slice(said)); said = soFar.length } }).then(() => speaker?.finish())
   }
-  const voice = useDictation({ apiKey: chat.apiKey, here: models.localOnly, onText: onSpeech, onSetup: () => setSetup(true) })
+  const voice = useDictation({ apiKey: chat.apiKey, here: models.localOnly, onText: onSpeech, onSend: () => { if (chat.phase === 'idle' && staged.files.every(f => f.file)) send() }, onSetup: () => setSetup(true) })
   const voiceStatus = useVoiceStatus().data
 
   const send = () => {

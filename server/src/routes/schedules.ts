@@ -45,24 +45,34 @@ schedulesRouter.get('/', (_req, res) => {
 });
 
 type NewSchedule = Parameters<typeof addSchedule>[0];
-/** What the form sent, checked against the recipes; or null, and the answer is already given. */
-function checked(body: unknown, res: Response): NewSchedule | null {
-  const no = (status: number, message: string) => { bad(res, status, message); return null; };
+class Refused extends Error { constructor(public status: number, message: string) { super(message); } }
+/** What the form or an MCP client sent, checked against the recipes. Throws with a plain message. */
+export function checkSchedule(body: unknown): NewSchedule {
+  const no = (status: number, message: string) => new Refused(status, message);
   const team = !!body && typeof body === 'object' && 'steps' in body;
   const p = (team ? teamSchema : oneSchema).safeParse(body ?? {});
-  if (!p.success) return no(400, team ? 'A name, 1 to 6 recipes and when it should run are needed' : 'Pick a recipe and when it should run');
-  if (p.data.when.every === 'once' && !(new Date(p.data.when.at).getTime() > Date.now())) return no(400, 'That date and time has already passed');
+  if (!p.success) throw no(400, team ? 'A name, 1 to 6 recipes and when it should run are needed' : 'Pick a recipe and when it should run');
+  if (p.data.when.every === 'once' && !(new Date(p.data.when.at).getTime() > Date.now())) throw no(400, 'That date and time has already passed');
   const recipes = loadRecipes();
   const bots: TeamStep[] = [];
   for (const { recipeId, values = {}, ...rest } of 'steps' in p.data ? p.data.steps : [p.data]) {
     const recipe = recipes.find(r => r.id === recipeId);
-    if (!recipe) return no(404, 'Recipe not found');
+    if (!recipe) throw no(404, 'Recipe not found');
     const { note, model } = rest as { note?: string; model?: string };
-    try { fillPrompt(recipe.prompt, values); modeForPick(recipe.mode, model); } catch (e) { return no(400, `${team ? `${recipe.name}: ` : ''}${(e as Error).message}`); }
+    try { fillPrompt(recipe.prompt, values); modeForPick(recipe.mode, model); } catch (e) { throw no(400, `${team ? `${recipe.name}: ` : ''}${(e as Error).message}`); }
     bots.push({ recipeId, values: Object.fromEntries(extractParams(recipe.prompt).map(k => [k, values[k]])), ...(note ? { note } : {}), ...(model ? { model } : {}) });
   }
   const { recipeId, values, model } = bots[0];
   return { recipeId, values, when: p.data.when, ...('steps' in p.data ? { name: p.data.name, steps: bots } : model ? { model } : {}) };
+}
+
+/** The same for a route: null when it was refused, and the answer is already given. */
+function checked(body: unknown, res: Response): NewSchedule | null {
+  try { return checkSchedule(body); } catch (e) {
+    if (!(e instanceof Refused)) throw e;
+    bad(res, e.status, e.message);
+    return null;
+  }
 }
 
 schedulesRouter.post('/', (req, res) => {

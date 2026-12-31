@@ -9,6 +9,7 @@ import { speechModel, useVoiceStatus } from '@/hooks/use-dictation'
 import { apiFetch } from '@/lib/api'
 import { DICTATION_MODEL_STORAGE_KEY, resolveDictationModel, transcriptionOptions, type TranscriptionModelRow } from '@/lib/transcription'
 import { CLOUD_VOICE, READ_SEARCH_KEY, VOICE_KEY, chosenVoice, systemVoices } from '@/lib/tts'
+import { AUTO_SEND_KEY, autoSend } from '@/lib/voice'
 
 const MB = 1024 * 1024
 const SETS = [
@@ -76,6 +77,7 @@ export function VoiceSettings() {
   const [model, setModel] = useState(speechModel)
   const [voice, setVoice] = useState(chosenVoice)
   const [readSearch, setReadSearch] = useState(() => localStorage.getItem(READ_SEARCH_KEY) === '1')
+  const [sends, setSends] = useState(autoSend)
   const [voices, setVoices] = useState(systemVoices)
   useEffect(() => {
     if (typeof speechSynthesis === 'undefined') return
@@ -104,6 +106,8 @@ export function VoiceSettings() {
           {status?.ttsAvailable && !status.localOnly && <option value={CLOUD_VOICE}>Cloud voice (sends the text out)</option>}
         </select>
       </label>
+      <label className="flex items-center gap-2 text-xs"><span className="flex-1">Send what I say when I stop talking</span>
+        <Switch size="sm" checked={sends} onCheckedChange={on => { setSends(on); localStorage.setItem(AUTO_SEND_KEY, on ? '1' : '0') }} /></label>
       <label className="flex items-center gap-2 text-xs"><span className="flex-1">Read voice search answers aloud</span>
         <Switch size="sm" checked={readSearch} onCheckedChange={on => { setReadSearch(on); localStorage.setItem(READ_SEARCH_KEY, on ? '1' : '0') }} /></label>
     </section>

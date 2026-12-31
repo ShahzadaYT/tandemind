@@ -215,16 +215,16 @@ export function AgentSettings({ value, onChange }: { value: AgentRunSettings; on
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <label htmlFor="agent-settings-max-steps" className="text-xs font-medium">
-            Step limit
+            Check itself after
           </label>
           <span className="font-mono text-xs tabular-nums text-muted-foreground">
             {value.maxSteps} steps
           </span>
         </div>
         <p className="text-xs leading-snug text-muted-foreground">
-          Model calls per turn before pausing. Follow-ups get a fresh budget.
+          Going well, it goes on by itself, up to 200 steps. Going nowhere, it stops and tells you where it stands.
         </p>
-        <div className="grid grid-cols-4 gap-1" role="group" aria-label="Step limit presets">
+        <div className="grid grid-cols-4 gap-1" role="group" aria-label="Step presets">
           {[25, 50, 100, 200].map(preset => {
             const active = value.maxSteps === preset
             return (
@@ -255,7 +255,7 @@ export function AgentSettings({ value, onChange }: { value: AgentRunSettings; on
             ...value,
             maxSteps: clampMaxSteps(Number(e.target.value)),
           })}
-          aria-label="Step limit"
+          aria-label="Steps before it checks itself"
           className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 font-mono text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
         />
       </div>

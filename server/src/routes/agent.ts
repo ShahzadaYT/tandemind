@@ -40,6 +40,8 @@ export const startSchema = z.object({
   model: z.string().max(200).optional(),
   mode: z.string().max(40).optional(),
   maxSteps: z.number().int().min(1).max(200).optional(),
+  // Past maxSteps it goes on by itself while the work moves.
+  keepGoing: z.boolean().optional(),
   allowWeb: z.boolean().optional(),
   // Id of the finished run this message replies to: same folder, same conversation.
   followUp: z.string().max(100).optional(),

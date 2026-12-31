@@ -14,6 +14,11 @@ export interface VoiceStatus {
 export const canTranscribe = (s: VoiceStatus | undefined, here = false) => !!s && (s.localWhisper.installed || (s.cloudSttAvailable && !s.localOnly && !here))
 
 export const SILENCE_MS = 1500
+/** Dictation waits longer: a breath in the middle of a sentence must not send it. */
+export const SEND_AFTER_MS = 2500
+/** '0': words you dictate wait in the box until you send them yourself. */
+export const AUTO_SEND_KEY = 'voice.autoSend'
+export const autoSend = () => { try { return localStorage.getItem(AUTO_SEND_KEY) !== '0' } catch { return true } }
 /** Nothing said at all for this long: stop listening. */
 export const NOTHING_MS = 10_000
 const TICK_MS = 50
@@ -51,7 +56,7 @@ export interface Recording {
 }
 
 /** Opens the microphone. `onEnd` fires once, when the person has stopped talking (or never started). */
-export async function startRecording(onEnd?: (why: 'ended' | 'nothing') => void): Promise<Recording> {
+export async function startRecording(onEnd?: (why: 'ended' | 'nothing') => void, silenceMs = SILENCE_MS): Promise<Recording> {
   if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices?.getUserMedia) throw new Error('this browser cannot record sound')
   let stream: MediaStream
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }) } catch (err) {
@@ -73,7 +78,7 @@ export async function startRecording(onEnd?: (why: 'ended' | 'nothing') => void)
     analyser.fftSize = 1024
     audio.createMediaStreamSource(stream).connect(analyser)
     const wave = new Float32Array(analyser.fftSize)
-    const ended = createEndDetector()
+    const ended = createEndDetector(TICK_MS, silenceMs)
     timer = setInterval(() => {
       analyser.getFloatTimeDomainData(wave)
       level = Math.sqrt(wave.reduce((s, v) => s + v * v, 0) / wave.length)

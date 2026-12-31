@@ -57,6 +57,23 @@ it('lets the person go first from the sidebar, only while something waits', asyn
   expect(api).toHaveBeenCalledWith('/api/engine/card', { method: 'POST', body: '{"now":true}' })
 })
 
+it('takes the model off the card and puts it back', async () => {
+  const model = { id: 'q', name: 'Qwen4', path: 'C:/q.gguf' }
+  await show(<EngineChip />, () => ({ state: { status: 'ready', model, busy: 0 } }))
+  await press('Drop from GPU')
+  expect(api).toHaveBeenCalledWith('/api/engine/unload', { method: 'POST' })
+  act(() => root.unmount()); root = createRoot(box); api.mockReset()
+  await show(<EngineChip />, () => ({ state: { status: 'ready', model, busy: 1 } }))
+  await press('Drop from GPU')
+  expect(api).not.toHaveBeenCalledWith('/api/engine/unload', expect.anything())
+  await press('Stop its answer too?')
+  expect(api).toHaveBeenCalledWith('/api/engine/unload', { method: 'POST' })
+  act(() => root.unmount()); root = createRoot(box)
+  await show(<EngineChip />, () => ({ state: { status: 'idle', dropped: model } }))
+  await press('Load it again')
+  expect(api).toHaveBeenCalledWith('/api/engine/load', { method: 'POST', body: '{"path":"C:/q.gguf"}' })
+})
+
 it('stays out of the way when nothing waits', async () => {
   await show(<LoadingModel />, () => ({ state: { status: 'idle', card: { by: 'SomeGame', since: Date.now(), waiting: 0 } } }))
   expect(box.textContent).toBe('')

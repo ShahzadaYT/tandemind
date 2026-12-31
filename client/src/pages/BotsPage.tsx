@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Copy, ListTree, Pause, Pencil, Play, Plus, Send, Square, Trash2 } from 'lucide-react'
+import { ArrowLeft, Copy, ListTree, Loader2, Mic, Pause, Pencil, Play, Plus, Send, Square, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { ConfirmButton } from '@/components/confirm-button'
@@ -8,11 +8,14 @@ import { Markdown } from '@/components/markdown'
 import { AgentPanel } from '@/components/playground/agent-panel'
 import { ScheduleForm } from '@/components/schedule-form'
 import { UseCardNow } from '@/components/loading-model'
+import { SpeechSetupDialog } from '@/components/voice/voice-settings'
 import { SideHandle } from '@/components/side-handle'
 import { useEngine } from '@/hooks/use-chat-models'
+import { useDictation } from '@/hooks/use-dictation'
 import { modelName, useJobModels } from '@/hooks/use-job-models'
 import { useSideWidth } from '@/hooks/use-side-width'
 import { stopAgentRun } from '@/lib/agent'
+import { apiFetch } from '@/lib/api'
 import { EXAMPLES, type Example } from '@/lib/bot-examples'
 import { listRecipes } from '@/lib/recipes'
 import {
@@ -20,6 +23,8 @@ import {
   type Schedule, type TeamLine,
 } from '@/lib/schedules'
 import { toast } from '@/lib/toast'
+import { appendDictation } from '@/lib/transcription'
+import { autoSend } from '@/lib/voice'
 
 // Bots: one bot, or a team that works one after another. On the left all of
 // them with what they are doing now; on the right the chat of the open one,
@@ -110,6 +115,12 @@ function Chat({ s, onEdit, onSteps, onBack, refresh, models }: { s: Schedule; on
     if (!text.trim() || busy || s.runId) return
     if (await act(() => talkToTeam(s.id, text.trim(), step))) setText('')
   }
+  // Bots that all stay on this PC: then what you say stays here too.
+  const [setup, setSetup] = useState(false)
+  const box = useRef<HTMLTextAreaElement>(null)
+  const { data: key } = useQuery<{ apiKey: string }>({ queryKey: ['unified-key'], queryFn: () => apiFetch('/api/settings/api-key') })
+  const voice = useDictation({ apiKey: key?.apiKey, here: steps.every(b => b.model === 'private' || !!b.model?.startsWith('local/')), onSetup: () => setSetup(true), onSend: () => void send(),
+    onText: said => { setText(t => appendDictation(t, said)); window.setTimeout(() => box.current?.focus()) } })
   const newest = (lines ?? []).findLastIndex(l => l.who === 'bot')
   return (
     <>
@@ -143,14 +154,14 @@ function Chat({ s, onEdit, onSteps, onBack, refresh, models }: { s: Schedule; on
           <div ref={end} />
         </div>
       </div>
-      <form className="border-t px-4 py-3" onSubmit={e => { e.preventDefault(); void send() }}>
+      <form className="border-t px-4 py-3" onSubmit={e => { e.preventDefault(); if (voice.phase === 'recording') void voice.finish(); else void send() }}>
         <div className="mx-auto max-w-3xl space-y-2">
           {s.question && <p className="flex items-center gap-2 text-sm"><span aria-hidden className="size-2 rounded-full bg-amber-500" /><span><span className="font-medium">{botName(s, s.step ?? 0)}</span> waits for your answer.</span></p>}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          <Textarea rows={2} maxLength={4000} className="max-h-48 resize-none" aria-label={s.question ? 'Your answer' : 'Message'} value={text} disabled={!!s.runId || !complete}
+          <Textarea ref={box} rows={2} maxLength={4000} className="max-h-48 resize-none" aria-label={s.question ? 'Your answer' : 'Message'} value={text} disabled={!!s.runId || !complete}
             placeholder={!complete ? 'A recipe was deleted. Press Edit to give that bot a new job.' : s.runId ? 'You can write when the work is done.' : s.question ? 'Your answer' : step === undefined ? `What should ${they} do this time?` : `What should ${botName(s, step)} change or do?`}
             onChange={e => setText(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() } }} />
+            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (voice.phase === 'recording') void voice.finish(); else void send() } }} />
           <div className="flex items-center gap-2">
             {steps.length > 1 && !s.question && (
               <label className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">To
@@ -160,10 +171,14 @@ function Chat({ s, onEdit, onSteps, onBack, refresh, models }: { s: Schedule; on
                 </select>
               </label>
             )}
-            <Button type="submit" size="sm" className="ms-auto" disabled={!text.trim() || busy || !!s.runId}><Send className="size-3.5" />Send</Button>
+            {voice.phase === 'recording' && <span role="status" className="text-xs text-muted-foreground">{autoSend() ? 'Listening. Sends when you stop talking' : 'Listening. Press Send when you are done'}</span>}
+            <Button type="button" size="icon-sm" variant={voice.phase === 'recording' ? 'destructive' : 'ghost'} className="ms-auto" aria-label={voice.phase === 'recording' ? 'Stop and write it down' : 'Dictate'} aria-pressed={voice.phase === 'recording'} title={voice.phase === 'recording' ? 'Stop and only write it down, to change it first' : 'Say it instead of typing'}
+              disabled={voice.phase === 'transcribing' || (voice.phase === 'idle' && (!!s.runId || !complete))} onClick={() => void voice.toggle('dictate')}>{voice.phase === 'transcribing' ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Mic className="size-4" />}</Button>
+            <Button type="submit" size="sm" disabled={voice.phase !== 'recording' && (!text.trim() || busy || !!s.runId)}><Send className="size-3.5" />Send</Button>
           </div>
         </div>
       </form>
+      {setup && <SpeechSetupDialog onClose={() => setSetup(false)} />}
     </>
   )
 }

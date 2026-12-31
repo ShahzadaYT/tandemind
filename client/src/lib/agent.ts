@@ -116,7 +116,7 @@ export const deleteAgentThread = (id: string) => apiFetch<{ success: boolean }>(
 
 export const isActive = (s: RunStatus) => s === 'running' || s === 'waiting'
 
-export const startAgentRun = (body: { task: string; folder: string; model?: string; mode?: string; maxSteps?: number; allowWeb?: boolean; skills?: string[]; followUp?: string; cloudHelp?: CloudHelp; files?: { id: string; name: string }[] }) =>
+export const startAgentRun = (body: { task: string; folder: string; model?: string; mode?: string; maxSteps?: number; keepGoing?: boolean; allowWeb?: boolean; skills?: string[]; followUp?: string; cloudHelp?: CloudHelp; files?: { id: string; name: string }[] }) =>
   apiFetch<AgentRun>('/api/agent/runs', { method: 'POST', body: JSON.stringify(body) })
 export const getAgentRun = (id: string) => apiFetch<AgentRun>(`/api/agent/runs/${id}`)
 export const approveAgentStep = (id: string, stepId: number, approve: boolean, unprotected = false, session = false, always = false) =>

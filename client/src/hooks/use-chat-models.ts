@@ -34,7 +34,7 @@ interface FallbackEntry {
 
 export interface EngineInfo {
   models: { id: string; name: string; sizeMiB: number; mmproj?: string }[]
-  state: { status: 'idle' | 'loading' | 'ready' | 'error'; model?: { id: string; name: string; hasVision?: boolean }; context?: number; vramMiB?: number; error?: string; startedAt?: number; expectedMs?: number; card?: CardHolder; speed?: { last?: number; usual?: number } }
+  state: { status: 'idle' | 'loading' | 'ready' | 'error'; model?: { id: string; name: string; hasVision?: boolean }; context?: number; vramMiB?: number; error?: string; startedAt?: number; expectedMs?: number; card?: CardHolder; /** answers it is writing now */ busy?: number; /** taken off the card by the person */ dropped?: { name: string; path: string }; speed?: { last?: number; usual?: number } }
 }
 /** Another program that has the graphics card. `asked`: it borrowed the card itself. */
 export interface CardHolder { by: string; since: number; usualSec?: number; asked?: boolean; waiting: number }

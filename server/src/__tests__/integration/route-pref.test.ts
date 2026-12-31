@@ -111,6 +111,7 @@ describe('local first (default): the cloud backs it up', () => {
   it('does not bring a model back after the user pressed Unload', async () => {
     await loadDrillModel();
     await unloadModel(getDb(), true);
+    expect(engineState().dropped?.path).toBeTruthy();
     const r = await chat();
     expect(r.text).toContain('answer from the cloud');
     expect(spawned()).toBe(1);

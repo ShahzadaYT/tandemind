@@ -134,6 +134,14 @@ describe('the loop', () => {
     expect(run.steps.at(-1)!.text).toBe('really done');
     expect(run.plan).toHaveLength(2);
   });
+  it('keeps the full answer when the last reply only points back to it', async () => {
+    const plan = calls(['plan', { items: [{ text: 'two', done: false }] }]);
+    const script = 'A line of the script. '.repeat(60).trim();
+    const lost = await play([plan, say(script), say('Done. See my previous response.')]);
+    expect(lost.run.steps.at(-1)!.text).toBe(`${script}\n\nDone. See my previous response.`);
+    const again = await play([plan, say(script), say(`${script} Better.`)]);
+    expect(again.run.steps.at(-1)!.text).toBe(`${script} Better.`);
+  });
   it('goes on after a reply that was cut off, and gives up on endless empty ones with an error', async () => {
     const cut = await play([say('The answer is', { cut: true }), say('The answer is 4.')]);
     expect(cut.run.steps.at(-1)!.text).toBe('The answer is 4.');

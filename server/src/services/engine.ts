@@ -43,6 +43,8 @@ export interface EngineState {
   status: 'idle' | 'loading' | 'ready' | 'error';
   /** ms since epoch of the last request served; drives the idle unload. */
   lastUsed?: number;
+  /** The model the person took off the card. Automatic leaves it off until it is loaded again. */
+  dropped?: { name: string; path: string };
   /** Minutes of no use before the model is unloaded; 0 = never. */
   idleMinutes?: number;
   model?: { id: string; name: string; path: string; hasVision?: boolean };
@@ -557,7 +559,7 @@ let usedRamMiB = 0;
 /** When the last load failed: a request that names that model gets the same error for a minute instead of another start. */
 let errorAt = 0;
 
-export const engineState = (): EngineState => ({ ...state, lastUsed, idleMinutes: idleMinutes(), busy: inflight, watch: watchOn(), ...(cardHolder() ? { card: cardHolder() } : {}), ...(state.status === 'ready' && (lastTps || usualSpeed(speedKey)) ? { speed: { last: lastTps, usual: usualSpeed(speedKey) } } : {}) });
+export const engineState = (): EngineState => ({ ...state, lastUsed, idleMinutes: idleMinutes(), busy: inflight, watch: watchOn(), ...(pausedByUser && state.status === 'idle' && droppedModel ? { dropped: droppedModel } : {}), ...(cardHolder() ? { card: cardHolder() } : {}), ...(state.status === 'ready' && (lastTps || usualSpeed(speedKey)) ? { speed: { last: lastTps, usual: usualSpeed(speedKey) } } : {}) });
 
 // Every start and stop goes through one queue, so two requests can never spawn two servers.
 let tail: Promise<unknown> = Promise.resolve();
@@ -571,6 +573,7 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
 let inflight = 0;
 /** The user pressed Unload: do not bring the model back for the next request. */
 let pausedByUser = false;
+let droppedModel: { name: string; path: string } | null = null;
 let warmFailedAt = 0;
 /** Another program (a video render) has the graphics card until then. Private requests wait for it, Automatic uses the cloud. */
 let lentUntil = 0;
@@ -964,7 +967,10 @@ export async function testChat(db: Db, modelId: string): Promise<{ ok: boolean; 
 }
 
 export function unloadModel(db: Db, byUser = false): Promise<void> {
-  if (byUser) pausedByUser = true;
+  if (byUser) {
+    pausedByUser = true;
+    if (state.model) droppedModel = { name: state.model.name, path: state.model.path };
+  }
   return serial(() => stopEngine(db));
 }
 

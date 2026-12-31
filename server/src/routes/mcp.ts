@@ -16,6 +16,7 @@ import { getCompressionStats } from '../services/compression/stats.js';
 import { getQuotaOutlook } from '../services/quota-outlook.js';
 import { sanitizeProviderErrorMessage } from '../lib/error-redaction.js';
 import { launchRun } from './agent.js';
+import { BOT_TOOLS } from './mcp-bots.js';
 import { getRun, listRuns, stopRun } from '../services/agent.js';
 import { MEMORY_KINDS, memoryBlock, remember } from '../services/memory.js';
 import { cardLent, engineState, freeRamMiB, lendCard, readGpuCached, scanModelsCached, switchTo, unloadModel } from '../services/engine.js';
@@ -438,7 +439,7 @@ async function webSearch(args: Record<string, unknown>): Promise<unknown> {
 
 // ── Tool registry ────────────────────────────────────────────────────────
 
-interface McpTool {
+export interface McpTool {
   title: string;
   description: string;
   inputSchema: Record<string, unknown>;
@@ -894,6 +895,7 @@ const TOOLS: Record<string, McpTool> = {
       };
     },
   },
+  ...BOT_TOOLS,
 };
 
 // ── JSON-RPC dispatch ────────────────────────────────────────────────────
@@ -917,7 +919,7 @@ async function dispatchRpc(msg: JsonRpcRequest, id: number | string | null, req:
         protocolVersion: PROTOCOL_VERSION,
         capabilities: { tools: {} },
         serverInfo: { name: 'tandemind', version: '1.4.3' },
-        instructions: "Tandemind gives you models on the user's own PC and free cloud models. Use ask_local for work that should stay on their computer, ask_cloud for a free cloud model, second_opinion to check an answer, and delegate_task / agent_run_status to hand off folder work to Tandemind's built-in agent.",
+        instructions: "Tandemind gives you models on the user's own PC and free cloud models. Use ask_local for work that should stay on their computer, ask_cloud for a free cloud model, second_opinion to check an answer, delegate_task / agent_run_status to hand off folder work to Tandemind's built-in agent, and list_bot_teams / save_bot_team / run_bot_team / bot_team_reports for the user's bots and teams.",
       });
     }
     case 'ping':

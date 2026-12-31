@@ -91,6 +91,8 @@ export interface AgentRun {
   folder: string;
   status: RunStatus;
   maxSteps: number;
+  /** Go on past maxSteps, up to HARD_MAX_STEPS, while the work moves. */
+  keepGoing?: boolean;
   modelCalls: number;
   allowWeb: boolean;
   /** extension tools available to this run, e.g. ext_files_read */
@@ -679,6 +681,13 @@ export function parseTextToolCalls(content: string | null, allowed: string[]): T
   return calls;
 }
 
+/** Is the work still getting somewhere? More than half of the newest steps worked and brought something new. */
+export function movesOn(steps: AgentStep[]): boolean {
+  const last = steps.filter(s => s.kind === 'tool').slice(-20);
+  const news = new Set(last.filter(s => s.status === 'done').map(s => `${s.tool}:${JSON.stringify(s.args)}\n${s.result}`));
+  return news.size * 2 > last.length;
+}
+
 /**
  * Is the call about to be made another lap of a circle? `trail` holds "call\nresult" lines and ends with the new call alone.
  * Returns the length of the circle (1 = the same call over and over), or 0. A result that changed is progress, not a circle;
@@ -803,7 +812,7 @@ const persist = (run: AgentRun) => saveRun(run, transcripts.get(run.id) ?? []);
 export function listRuns(): AgentRun[] { return [...runs.values()].sort((a, b) => b.createdAt - a.createdAt); }
 
 export function startRun(
-  input: { task: string; folder: string; model?: string; mode?: string; maxSteps?: number; allowWeb?: boolean; skills?: string[]; followUp?: string; cloudHelp?: CloudHelp; files?: { id: string; name: string }[] },
+  input: { task: string; folder: string; model?: string; mode?: string; maxSteps?: number; keepGoing?: boolean; allowWeb?: boolean; skills?: string[]; followUp?: string; cloudHelp?: CloudHelp; files?: { id: string; name: string }[] },
   chat: ChatFn,
   openExtensions?: () => Promise<AgentExtensions>,
   opts: { scheduled?: boolean; save?: boolean; learn?: boolean; /** The task quotes another bot that read this PC, or text from outside. */ readPc?: boolean; metStrangers?: boolean; cloudReady?: () => boolean; isLocalModel?: (name: string) => boolean; routing?: RoutingInfo } = {},
@@ -837,7 +846,7 @@ export function startRun(
     maxSteps: Math.min(Math.max(Math.floor(input.maxSteps ?? DEFAULT_MAX_STEPS) || DEFAULT_MAX_STEPS, 1), HARD_MAX_STEPS),
     modelCalls: 0, allowWeb: input.allowWeb === true, extensionTools: [], skills: [], model: input.model, mode: input.mode,
     createdAt: Date.now(), ...(opts.scheduled ? { scheduled: true } : {}), steps: [],
-    cloudHelp: input.cloudHelp ?? 'off',
+    cloudHelp: input.cloudHelp ?? 'off', ...(input.keepGoing ? { keepGoing: true } : {}),
   };
   // An attached file is something from this PC: a cloud model needs a yes, also when an earlier message had one.
   if (files.length) Object.assign(run, { files, readPc: true });
@@ -1159,6 +1168,9 @@ async function loop(run: AgentRun, chat: ChatFn, ctl: AbortController, openExten
     let looked = false;
     let checkRan: { command: string; ok: boolean } | undefined;
     let planAsked = false;
+    const round = run.maxSteps;
+    /** The full answer it gave before it was asked to finish something: "see above" must not replace it. */
+    let fullAnswer = '';
     let blank = 0;
     /** The project's checks still fail, or did not finish: the person hears it whatever the model says. */
     let openCheck = '';
@@ -1216,7 +1228,22 @@ async function loop(run: AgentRun, chat: ChatFn, ctl: AbortController, openExten
     for (;;) {
       if (signal.aborted) throw new DOMException('stopped', 'AbortError');
       if (run.modelCalls >= run.maxSteps) {
+        if (run.keepGoing && run.maxSteps < HARD_MAX_STEPS && movesOn(run.steps)) {
+          addStep(run, { kind: 'model', text: `${run.modelCalls} steps used and the work is moving, so it goes on.` });
+          messages.push({ role: 'user', content: `[You have used ${run.modelCalls} steps; ${HARD_MAX_STEPS} is the end. Do only what the task still needs, then give your final answer. If you are only waiting for something, do not keep looking at it: say what is still running and finish.]` });
+          run.maxSteps = Math.min(run.maxSteps + round, HARD_MAX_STEPS);
+          continue;
+        }
         if (await cloudTakeover(`It used all ${run.maxSteps} steps without finishing.`)) continue;
+        if (run.keepGoing) {
+          // The person hears where it stands, not only that it stopped.
+          const ask: ChatMessage = { role: 'user', content: 'You have no steps left. Do not use tools. In a few plain sentences: what is done, what is not, and what should happen next.' };
+          try {
+            const budget = Math.max(12_000, historyBudget(routing.contextTokens?.(cloudJob() ? run.model ?? 'auto' : undefined)) * room - toolChars);
+            const said = (await callModel(withScratchpad(run, fitMessages(withNotes([...messages, ask], run.notes, taskAt, budget), budget, fit), fit.cut, pad), tools)).content?.trim();
+            if (said) { messages.push(ask, { role: 'assistant', content: said }); addStep(run, { kind: 'final', text: said }); }
+          } catch (e) { if (signal.aborted) throw e; }
+        }
         addStep(run, { kind: 'error', text: `Stopped at the step limit (${run.maxSteps} model calls).` });
         run.status = 'limit';
         return;
@@ -1272,7 +1299,8 @@ async function loop(run: AgentRun, chat: ChatFn, ctl: AbortController, openExten
         const left = run.plan?.filter(i => !i.done) ?? [];
         if (left.length && !planAsked && run.modelCalls < run.maxSteps) {
           planAsked = true;
-          messages.push({ role: 'user', content: `Your own plan still has open steps:\n${left.map(i => `- ${i.text}`).join('\n')}\nDo them now. If they are done or not needed, say so in your final answer.` });
+          if ((reply.content ?? '').length > fullAnswer.length) fullAnswer = reply.content!;
+          messages.push({ role: 'user', content: `Your own plan still has open steps:\n${left.map(i => `- ${i.text}`).join('\n')}\nDo them now. If they are done or not needed, give your complete final answer again, in full: only your last message is kept.` });
           continue;
         }
         // Before it calls the job done: if it changed files and the folder has checks, run them.
@@ -1300,6 +1328,7 @@ async function loop(run: AgentRun, chat: ChatFn, ctl: AbortController, openExten
         const proof = proofOf(run.steps, reply.content ?? '', checkRan);
         if (proof.gaps.length && !looked && run.modelCalls < run.maxSteps) {
           looked = true;
+          if ((reply.content ?? '').length > fullAnswer.length) fullAnswer = reply.content!;
           messages.push({ role: 'user', content: `Not shown yet:\n${proof.gaps.map(g => `- ${g}`).join('\n')}\nCheck it once now: run it or read it back, and compare it with every point of the task. Fix what is missing, then give your final answer. If it cannot be checked, say so plainly.` });
           continue;
         }
@@ -1316,7 +1345,7 @@ async function loop(run: AgentRun, chat: ChatFn, ctl: AbortController, openExten
             continue;
           }
         }
-        addStep(run, { kind: 'final', text: [reply.content ?? '', openCheck].filter(Boolean).join('\n\n'), model: reply.model, ...(route ? { route } : {}), ...(proof.lines.length ? { proof: proof.lines } : {}) });
+        addStep(run, { kind: 'final', text: [fullAnswer.length > 600 && (reply.content ?? '').length < fullAnswer.length / 3 ? fullAnswer : '', reply.content ?? '', openCheck].filter(Boolean).join('\n\n'), model: reply.model, ...(route ? { route } : {}), ...(proof.lines.length ? { proof: proof.lines } : {}) });
         run.status = 'done';
         return;
       }

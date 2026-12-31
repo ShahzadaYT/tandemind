@@ -161,6 +161,18 @@ describe('agent loop', () => {
     expect(run.steps.at(-1)!.text).toContain('step limit');
   });
 
+  it('goes on past its steps while the work moves, and says where it stands when it does not', async () => {
+    let n = 0;
+    const moving = startRun({ task: 't', folder: dir, maxSteps: 3, keepGoing: true }, async () => (++n > 7 ? { content: 'finished', toolCalls: [], model: 'm' } : call('search_files', { query: `word${n}` })));
+    await until(moving, r => r.status === 'done');
+    expect(moving.modelCalls).toBe(8);
+    expect(moving.maxSteps).toBe(9);
+    const still = startRun({ task: 't', folder: dir, maxSteps: 3, keepGoing: true }, async m => (/no steps left/.test(String(m.at(-1)!.content)) ? { content: 'Half is done.', toolCalls: [], model: 'm' } : call('list_folder', {})));
+    await until(still, r => r.status === 'limit');
+    expect(still.modelCalls).toBe(3);
+    expect(still.steps.slice(-2).map(s => s.text)).toEqual(['Half is done.', expect.stringContaining('step limit')]);
+  });
+
   it('Stop ends a run waiting for approval and runs nothing', async () => {
     const run = startRun({ task: 't', folder: dir }, script([call('write_file', { path: 'z.txt', content: 'z' })]));
     await until(run, r => r.status === 'waiting');

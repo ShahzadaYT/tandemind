@@ -34,3 +34,6 @@ monetization/
 
 # Built installers; published as GitHub release assets instead
 /release/
+
+# Installers kept per version
+desktop/dist-*/

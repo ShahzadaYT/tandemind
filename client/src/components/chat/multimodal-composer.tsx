@@ -6,6 +6,7 @@ import { VadWaveform } from '@/components/voice/vad-waveform'
 import { useI18n } from '@/i18n'
 import type { Staged } from '@/lib/chat-files'
 import type { useDictation } from '@/hooks/use-dictation'
+import { autoSend } from '@/lib/voice'
 
 const TOOL = 'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 pointer-coarse:h-11'
 
@@ -58,7 +59,7 @@ export function MultimodalComposer({
     if (!recording) return
     const on = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); voice.cancel() }
-      else if (e.key === 'Enter' && !(e.target as HTMLElement).closest?.('button')) { e.preventDefault(); voice.finish() }
+      else if (e.key === 'Enter' && !(e.target as HTMLElement).closest?.('button')) { e.preventDefault(); void voice.finish() }
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
@@ -74,7 +75,7 @@ export function MultimodalComposer({
           <div className="flex h-[52px] items-center gap-3 px-4" role="status">
             <span className="size-2.5 shrink-0 animate-pulse rounded-full bg-destructive motion-reduce:animate-none" aria-hidden />
             <VadWaveform stream={voice.stream} className="h-9 min-w-0 flex-1 text-primary" />
-            <span className="shrink-0 text-xs text-muted-foreground">{voice.kind === 'search' ? 'Ask your question' : 'Listening'}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">{voice.kind === 'search' ? 'Ask your question' : autoSend() ? 'Listening. Sends when you stop talking' : 'Listening. Press Send when you are done'}</span>
             <button type="button" onClick={voice.cancel} aria-label="Cancel recording" className={TOOL}><X className="size-4" /></button>
           </div>
         ) : (
@@ -97,7 +98,7 @@ export function MultimodalComposer({
           {webSearch && <button type="button" aria-pressed={webSearch.on} aria-label={t('search.playgroundToggle')} onClick={webSearch.toggle} title={webSearch.unavailable ?? 'Look things up on the web before answering'}
             className={`${TOOL} aria-pressed:bg-sky-500/15 aria-pressed:text-sky-700 dark:aria-pressed:text-sky-300`}><Globe className="size-4.5" aria-hidden /><span className="hidden sm:inline">Web search</span></button>}
           <span className="flex-1" />
-          <button type="button" data-phase={voice.kind === 'dictate' ? voice.phase : 'idle'} aria-label="Dictate" aria-pressed={recording && voice.kind === 'dictate'} title="Dictate (Ctrl+Shift+M)" disabled={voice.phase === 'transcribing' || (recording && voice.kind === 'search')} onClick={() => voice.toggle('dictate')} className={`${TOOL} aria-pressed:bg-destructive/15 aria-pressed:text-destructive`}>
+          <button type="button" data-phase={voice.kind === 'dictate' ? voice.phase : 'idle'} aria-label="Dictate" aria-pressed={recording && voice.kind === 'dictate'} title={recording ? 'Stop and only write it down, to change it first' : 'Dictate (Ctrl+Shift+M)'} disabled={voice.phase === 'transcribing' || (recording && voice.kind === 'search')} onClick={() => voice.toggle('dictate')} className={`${TOOL} aria-pressed:bg-destructive/15 aria-pressed:text-destructive`}>
             {voice.phase === 'transcribing' && voice.kind === 'dictate' ? <Loader2 className="size-4.5 animate-spin motion-reduce:animate-none" /> : <Mic className="size-4.5" />}
           </button>
           {webSearch && <button type="button" aria-label="Voice search" aria-pressed={recording && voice.kind === 'search'} title="Voice search: ask out loud, get an answer from the web (Ctrl+Shift+V)" disabled={busy || voice.phase === 'transcribing' || (recording && voice.kind === 'dictate')} onClick={() => voice.toggle('search')} className={`${TOOL} aria-pressed:bg-sky-500/15 aria-pressed:text-sky-700 dark:aria-pressed:text-sky-300`}>
@@ -106,7 +107,7 @@ export function MultimodalComposer({
           {busy ? (
             <button type="button" onClick={onStop} className="ms-1 inline-flex h-9 items-center gap-1.5 rounded-full bg-foreground px-4 text-[13px] font-medium text-background hover:opacity-90 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:h-11"><Square className="size-3 fill-current" aria-hidden />Stop</button>
           ) : (
-            <button type="button" disabled={!canSend} onClick={onSend} aria-label={sendLabel ?? t('playground.send')} className="ms-1 inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40 pointer-coarse:h-11 motion-reduce:transition-none">
+            <button type="button" disabled={!canSend && !recording} onClick={recording ? () => void voice.finish() : onSend} aria-label={sendLabel ?? t('playground.send')} className="ms-1 inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40 pointer-coarse:h-11 motion-reduce:transition-none">
               {reading ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden /> : <ArrowUp className="size-4" aria-hidden />}<span className="max-sm:sr-only">{reading ? 'Reading…' : sendLabel ?? 'Send'}</span>
             </button>
           )}

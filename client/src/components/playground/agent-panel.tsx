@@ -195,8 +195,8 @@ const StepRow = memo(function StepRow({ step }: { step: AgentStep }) {
       </li>
     )
   }
-  if (step.kind === 'error') return <li className="px-2 text-sm text-muted-foreground">{step.text}</li>
-  if (step.kind === 'model') return <li className="px-2 py-1 text-sm text-muted-foreground whitespace-pre-wrap">{step.text}</li>
+  if (step.kind === 'error') return <li className="px-2 text-sm break-words text-muted-foreground">{step.text}</li>
+  if (step.kind === 'model') return <li className="px-2 py-1 text-sm break-words text-muted-foreground whitespace-pre-wrap">{step.text}</li>
   return (
     <li className="px-2 pt-1">
       <div className="text-sm leading-relaxed break-words"><Markdown>{step.text ?? ''}</Markdown></div>
@@ -352,7 +352,8 @@ export function AgentPanel({ model, mode, onSaved, attach, onBack, backLabel = '
   const { data: key } = useQuery<{ apiKey: string }>({ queryKey: ['unified-key'], queryFn: () => apiFetch('/api/settings/api-key') })
   const write = run ? setReply : setTask
   const focusBox = () => { window.setTimeout(() => inputRef.current?.focus()) }
-  const voice = useDictation({ apiKey: key?.apiKey, here: mode === 'private', onSetup: () => setSetup(true), onText: text => { write(prev => appendDictation(prev, text)); focusBox() } })
+  const voice = useDictation({ apiKey: key?.apiKey, here: mode === 'private', onSetup: () => setSetup(true), onText: text => { write(prev => appendDictation(prev, text)); focusBox() },
+    onSend: () => { if (starting || staged.files.some(f => !f.file)) return; if (run) void followUp(); else if (folder.trim()) void start() } })
   const canWrite = !attach && (!run || !isActive(run.status))
   useChatCommands(c => { if (c.do === 'dictate' && canWrite) void voice.toggle('dictate') })
   const words = run ? reply : task
@@ -370,7 +371,7 @@ export function AgentPanel({ model, mode, onSaved, attach, onBack, backLabel = '
   }
   const extras = <>{canWrite && <DropOverlay onFiles={staged.add} />}{setup && <SpeechSetupDialog onClose={() => setSetup(false)} />}</>
 
-  const options = () => ({ model, mode, maxSteps, allowWeb, cloudHelp, ...(pickedSkills ? { skills: pickedSkills } : {}) })
+  const options = () => ({ model, mode, maxSteps, keepGoing: true, allowWeb, cloudHelp, ...(pickedSkills ? { skills: pickedSkills } : {}) })
 
   const start = async () => {
     setError('')
@@ -480,8 +481,8 @@ export function AgentPanel({ model, mode, onSaved, attach, onBack, backLabel = '
               Can search the web
             </label>
             <label className="flex min-h-7 items-center gap-2">
-              Up to
-              <Input type="number" min={1} max={MAX_STEPS_CAP} aria-label="Step limit" className="h-7 w-16" value={maxSteps} onChange={e => updateRunSettings({ maxSteps: clampMaxSteps(Number(e.target.value)) })} />
+              Check itself after
+              <Input type="number" min={1} max={MAX_STEPS_CAP} aria-label="Steps before it checks itself" title="Going well, it goes on by itself, up to 200 steps. Going nowhere, it stops and tells you where it stands." className="h-7 w-16" value={maxSteps} onChange={e => updateRunSettings({ maxSteps: clampMaxSteps(Number(e.target.value)) })} />
               steps
             </label>
           </div>
@@ -561,7 +562,7 @@ export function AgentPanel({ model, mode, onSaved, attach, onBack, backLabel = '
           {run.status === 'limit' && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs">
               <span className="text-muted-foreground">
-                Paused at {run.modelCalls}/{run.maxSteps} steps.
+                It stopped after {run.modelCalls} steps, before it was finished.
               </span>
               <Button
                 type="button"
@@ -569,7 +570,7 @@ export function AgentPanel({ model, mode, onSaved, attach, onBack, backLabel = '
                 disabled={starting}
                 onClick={() => void followUp('Continue from where you stopped and finish the task.')}
               >
-                Continue (+{maxSteps} steps)
+                Keep going
               </Button>
             </div>
           )}

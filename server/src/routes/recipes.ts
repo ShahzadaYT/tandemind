@@ -33,15 +33,23 @@ const toRecipe = (id: string, d: z.infer<typeof bodySchema>): Recipe => ({
 
 recipesRouter.get('/', (_req, res) => { res.json(loadRecipes().map(withParams)); });
 
-recipesRouter.post('/', (req, res) => {
-  const p = bodySchema.safeParse(req.body ?? {});
-  if (!p.success) return bad(res, 400, 'Name, task and working folder are needed');
-  if (!fs.statSync(p.data.folder, { throwIfNoEntry: false })?.isDirectory()) return bad(res, 400, `The working folder does not exist: ${p.data.folder}`);
+/** Save a new recipe. Throws with a plain message if it cannot. */
+export function createRecipe(body: unknown): Recipe {
+  const p = bodySchema.safeParse(body ?? {});
+  if (!p.success) throw new RecipeError('Name, task and working folder are needed');
+  if (!fs.statSync(p.data.folder, { throwIfNoEntry: false })?.isDirectory()) throw new RecipeError(`The working folder does not exist: ${p.data.folder}`);
   const list = loadRecipes();
-  if (list.length >= MAX_RECIPES) return bad(res, 400, `At most ${MAX_RECIPES} recipes`);
+  if (list.length >= MAX_RECIPES) throw new RecipeError(`At most ${MAX_RECIPES} recipes`);
   const r = toRecipe(newRecipeId(), p.data);
   saveRecipes([...list, r]);
-  res.status(201).json(withParams(r));
+  return r;
+}
+
+recipesRouter.post('/', (req, res) => {
+  try { res.status(201).json(withParams(createRecipe(req.body))); } catch (e) {
+    if (e instanceof RecipeError) return bad(res, 400, e.message);
+    throw e;
+  }
 });
 
 recipesRouter.put('/:id', (req, res) => {

@@ -130,12 +130,21 @@ describe('Chat page', () => {
     expect(box.textContent).toContain('Web search')
   })
 
-  it('dictation puts the words in the box and sends nothing', async () => {
+  it.each(['pause', 'Send'])('dictation is sent after a %s, with what was typed before it', async how => {
     await open()
     await type('Tell me')
     await act(async () => button('Dictate').click())
     await until(() => button('Dictate').getAttribute('aria-pressed') === 'true')
-    expect(mic.end).toBeUndefined() // no pause ends a dictation
+    await act(async () => { if (how === 'pause') mic.end!('ended'); else button(en.playground.send).click() })
+    await until(() => chatBodies.length === 1)
+    expect((chatBodies[0].messages as { content: string }[]).at(-1)!.content).toContain('Tell me who won the race')
+  })
+
+  it('pressing the microphone again only writes it down', async () => {
+    await open()
+    await type('Tell me')
+    await act(async () => button('Dictate').click())
+    await until(() => button('Dictate').getAttribute('aria-pressed') === 'true')
     await act(async () => button('Dictate').click())
     await until(() => box.querySelector<HTMLTextAreaElement>('[data-testid="composer"] textarea')?.value === 'Tell me who won the race')
     expect(chatBodies).toHaveLength(0)

@@ -26,6 +26,19 @@ describe('nextAfter', () => {
     expect(nextAfter({ every: 'week', time: '09:00', day: 3 }, at(10, 10))).toBe(at(17, 9));
     expect(nextAfter({ every: 'week', time: '09:00', day: 1 }, at(10, 10))).toBe(at(15, 9));
   });
+  it('weekdays: skips Saturday and Sunday', () => {
+    expect(nextAfter({ every: 'weekdays', time: '09:00' }, at(11, 10))).toBe(at(12, 9));
+    expect(nextAfter({ every: 'weekdays', time: '09:00' }, at(12, 10))).toBe(at(15, 9)); // 12 June 2026 is a Friday
+  });
+  it('monthly: that day, and the last day of a shorter month', () => {
+    expect(nextAfter({ every: 'month', time: '09:00', date: 5 }, at(10, 8))).toBe(new Date(2026, 6, 5, 9).getTime());
+    expect(nextAfter({ every: 'month', time: '09:00', date: 31 }, at(10, 8))).toBe(at(30, 9));
+    expect(nextAfter({ every: 'month', time: '09:00', date: 31 }, at(30, 10))).toBe(new Date(2026, 6, 31, 9).getTime());
+  });
+  it('once: at that time, then never again', () => {
+    expect(nextAfter({ every: 'once', at: '2026-06-12T09:30' }, at(10, 8))).toBe(at(12, 9, 30));
+    expect(nextAfter({ every: 'once', at: '2026-06-12T09:30' }, at(12, 9, 30))).toBe(Number.MAX_SAFE_INTEGER);
+  });
 });
 
 describe('/api/schedules', () => {
@@ -69,6 +82,7 @@ describe('/api/schedules', () => {
   it('checks the recipe, its parameters and the time', async () => {
     expect((await call('POST', '/api/schedules', { recipeId: 'nope', when: { every: 'day', time: '09:00' } })).status).toBe(404);
     expect((await call('POST', '/api/schedules', { recipeId, when: { every: 'day', time: '09:00' } })).body.error.message).toBe('Fill in: topic');
+    expect((await call('POST', '/api/schedules', { recipeId, values: { topic: 'x' }, when: { every: 'once', at: '2020-01-01T09:00' } })).body.error.message).toContain('already passed');
     expect((await call('POST', '/api/schedules', { recipeId, values: { topic: 'x' }, when: { every: 'day', time: '25:00' } })).status).toBe(400);
     expect((await call('POST', '/api/schedules', { recipeId, values: { topic: 'x' }, when: { every: 'day', time: '09:00' }, autoApprove: true })).status).toBe(400);
   });

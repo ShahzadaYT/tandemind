@@ -22,6 +22,7 @@ import { ThemeProvider } from '@/theme'
 const KeysPage = lazy(() => import('@/pages/KeysPage'))
 const ChatPage = lazy(() => import('@/pages/ChatPage'))
 const AgentPage = lazy(() => import('@/pages/AgentPage'))
+const BotsPage = lazy(() => import('@/pages/BotsPage'))
 const ChatsPage = lazy(() => import('@/pages/ChatsPage'))
 const FallbackPage = lazy(() => import('@/pages/FallbackPage'))
 const ModelDetailPage = lazy(() => import('@/pages/ModelDetailPage'))
@@ -72,7 +73,7 @@ function PageBoundary({ children }: { children: ReactNode }) {
 // Routes that own the whole viewport instead of sitting in the shell's centred,
 // padded column: Chat, Agent and All chats scroll inside their own panes, so the
 // page must be exactly as tall as the window.
-const FULL_BLEED_ROUTES = new Set(['/', '/agent', '/chats'])
+const FULL_BLEED_ROUTES = new Set(['/', '/agent', '/chats', '/bots'])
 
 // The shell's content container. A full-bleed route drops the max-width and the
 // padding and becomes a flex child that fills the rest of the screen; every
@@ -190,6 +191,7 @@ function App() {
                       <Route path="/models/decision" element={<Navigate to="/models/local" replace />} />
                       <Route path="/playground" element={<KeepSearch to="/" />} />
                       <Route path="/agent" element={<AgentPage />} />
+                      <Route path="/bots" element={<BotsPage />} />
                       <Route path="/local" element={<Navigate to="/models/local" replace />} />
                       <Route path="/setup" element={<Navigate to="/models/overview" replace />} />
                       <Route path="/keys" element={<KeepSearch to="/models/cloud" />} />

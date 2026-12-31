@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { getDb, initDb } from '../../db/index.js';
-import { cloudViaGateway,
+import { cloudViaGateway, reviewCandidates,
   HubError, isLgtm, needsEscalation, requestOptions, streamChunks, parseHubMode, pickLocalTarget, pickReviewModel, reviseMessages, runHubMode, type HubDeps,
 } from '../../services/hub-modes.js';
 import { connectLocalBackend } from '../../services/local-lane.js';
@@ -189,6 +189,25 @@ describe('chain lookups', () => {
                 VALUES (?, 'k', 'enc', 'iv', 'tag', 'healthy', 1)`).run(cloud.platform);
     expect(pickReviewModel(db)).toBe(cloud.model_id);
   });
+
+  it('asks the cloud models that really answer first', () => {
+    const db = getDb();
+    db.prepare(`INSERT INTO api_keys (platform, label, encrypted_key, iv, auth_tag, status, enabled)
+                SELECT DISTINCT platform, 'k', 'enc', 'iv', 'tag', 'healthy', 1 FROM models WHERE platform != 'custom'`).run();
+    const before = reviewCandidates(db).map(c => c.id);
+    const log = (model: string, status: string, ms: number, n: number, at = 'now') => {
+      for (let i = 0; i < n; i++) db.prepare(`INSERT INTO requests (platform, model_id, status, latency_ms, created_at) VALUES ('p', ?, ?, ?, datetime('now', ?))`).run(model, status, ms, at === 'now' ? '-1 minutes' : at);
+    };
+    const [silent, stopped, old] = before;
+    const works = before.at(-1)!;
+    log(silent, 'error', 180_000, 1); log(silent, 'canceled', 60_000, 1);
+    log(stopped, 'canceled', 2_000, 3); // the person pressed Stop
+    log(old, 'error', 180_000, 3, '-3 days');
+    log(works, 'success', 5_000, 9); log(works, 'error', 60_000, 1);
+    const after = reviewCandidates(db).map(c => c.id);
+    expect(after.slice(0, 3)).toEqual([works, stopped, old]);
+    expect(after.at(-1)).toBe(silent);
+  });
 });
 
 describe('tool calls', () => {
@@ -268,6 +287,25 @@ describe('cloudViaGateway', () => {
       expect(out?.text).toBe('from cloud');
       expect(seen.map(s => s.model)).toEqual(['a', 'b', 'c']);
       expect(seen.every(s => s.url === 'http://127.0.0.1:31416/v1/chat/completions' && s.mode === 'off')).toBe(true);
+    } finally { vi.unstubAllGlobals(); }
+  });
+});
+
+describe('cloudViaGateway and a model that never answers', () => {
+  it('asks it last the next time, so a long job waits for it once', async () => {
+    initDb(':memory:');
+    const seen: string[] = [];
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      const model = JSON.parse(init.body as string).model as string;
+      seen.push(model);
+      if (model === 'sleepy') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }] }), { headers: { 'x-routed-via': 'kilo/quick' } });
+    });
+    try {
+      const cloud = cloudViaGateway(['sleepy', 'quick'], {}, 31416);
+      await cloud([{ role: 'user', content: 'q' }] as any, { answer: true });
+      await cloud([{ role: 'user', content: 'q' }] as any, { answer: true });
+      expect(seen).toEqual(['sleepy', 'quick', 'quick']);
     } finally { vi.unstubAllGlobals(); }
   });
 });

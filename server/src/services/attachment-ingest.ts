@@ -79,12 +79,12 @@ async function image(db: Db, file: string, filename: string, local: boolean) {
 }
 
 /** Speech in a file: this PC first; a cloud service only when the person lets chats go there. */
-async function speech(file: string, seconds: number, warnings: string[]): Promise<string | undefined> {
+async function speech(file: string, seconds: number, warnings: string[], here: boolean): Promise<string | undefined> {
   const show = (segments: Segment[]) => segments.map(s => `[${clock(s.start)}] ${s.text}`).join('\n');
   try {
     if (seconds > 600) warnings.push('Only the first 10 minutes of sound were written out.');
     if (whisperInstalled()) return show((await transcribeLocally(file)).segments);
-    if (routePref() === 'local-only') {
+    if (here || routePref() === 'local-only') {
       installWhisper();
       warnings.push('The speech was not written out: speech recognition is being downloaded to this PC now. Attach the file again in a minute.');
       return undefined;
@@ -114,9 +114,9 @@ async function probe(file: string, filename: string): Promise<{ duration: number
   }
 }
 
-async function video(db: Db, file: string, filename: string, warnings: string[]) {
+async function video(db: Db, file: string, filename: string, warnings: string[], here: boolean) {
   const { duration, hasVideo, hasAudio } = await probe(file, filename);
-  if (!hasVideo) return { kind: 'audio' as const, ...(await audio(file, filename, warnings)) };
+  if (!hasVideo) return { kind: 'audio' as const, ...(await audio(file, filename, warnings, here)) };
   const frames: VideoFrame[] = [];
   let width = 0, height = 0;
   for (const t of frameTimes(duration)) {
@@ -131,14 +131,14 @@ async function video(db: Db, file: string, filename: string, warnings: string[])
     } finally { fs.rmSync(jpg, { force: true }); }
   }
   if (!frames.length) throw new IngestError(`No pictures could be read from ${filename}.`);
-  const transcript = hasAudio ? await speech(file, duration, warnings) : undefined;
+  const transcript = hasAudio ? await speech(file, duration, warnings, here) : undefined;
   return { durationSec: duration, width, height, frames, transcript, previewUrl: frames[0].url, estimatedTokens: frames.length * imageTokens(width, height) + textTokens(transcript ?? '') };
 }
 
-async function audio(file: string, filename: string, warnings: string[]) {
+async function audio(file: string, filename: string, warnings: string[], here: boolean) {
   const { duration, hasAudio } = await probe(file, filename);
   if (!hasAudio) throw new IngestError(`${filename} has no sound in it.`);
-  const transcript = await speech(file, duration, warnings);
+  const transcript = await speech(file, duration, warnings, here);
   return { durationSec: duration, transcript, estimatedTokens: textTokens(transcript ?? '') };
 }
 
@@ -162,8 +162,8 @@ async function documentText(file: string, filename: string, warnings: string[]) 
   return clip(bytes.toString(utf16 ? 'utf16le' : 'utf8').replace(/^\uFEFF/, ''));
 }
 
-/** Read one uploaded file. The caller deletes it. */
-export async function ingestFile(db: Db, file: string, filename: string, mime: string, local: boolean): Promise<IngestedAttachment> {
+/** Read one uploaded file. The caller deletes it. here: it belongs to a Private chat, so nothing of it goes to a cloud service. */
+export async function ingestFile(db: Db, file: string, filename: string, mime: string, local: boolean, here = false): Promise<IngestedAttachment> {
   const kind = kindOf(filename);
   if (!kind) {
     const old = OLD_OFFICE[extensionOf(filename)];
@@ -182,8 +182,8 @@ export async function ingestFile(db: Db, file: string, filename: string, mime: s
   const warnings: string[] = [];
   const base = { id, ref: toRef(id), kind, filename, mime: mime || 'application/octet-stream', sizeBytes };
   let out: IngestedAttachment;
-  if (kind === 'video') out = { ...base, ...(await video(db, file, filename, warnings)) };
-  else if (kind === 'audio') out = { ...base, ...(await audio(file, filename, warnings)) };
+  if (kind === 'video') out = { ...base, ...(await video(db, file, filename, warnings, here)) };
+  else if (kind === 'audio') out = { ...base, ...(await audio(file, filename, warnings, here)) };
   else { const doc = await documentText(file, filename, warnings); out = { ...base, ...doc, estimatedTokens: textTokens(doc.extractedText) }; }
   if (out.truncated) warnings.push('This file is long: only the first part is sent.');
   if (warnings.length) out.warnings = warnings;

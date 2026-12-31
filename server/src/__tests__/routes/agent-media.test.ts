@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -124,6 +126,42 @@ describe('files and results in an agent conversation', () => {
     await until(() => !!run.results![0]!.review);
     expect(order).toEqual(['let go', 'rendered', 'looked']);
   });
+
+  it('looks at every scene of a film, has the bad one made again, and keeps its best clip', async () => {
+    const clip = path.join(work, 'scene.mp4');
+    await promisify(execFile)('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=64x48:d=1', '-y', clip]);
+    const tool = (t: string) => ({ name: `ext_mf_${t}`, server: 'mf', tool: t, description: '', inputSchema: {} });
+    const takes = ['a1', 'b1'];
+    const orders: any[] = [];
+    const film = (state = 'done') => JSON.stringify({ id: 'film_1', state, media_path: state === 'done' ? clip : null, scenes: takes.map((take_id, i) => ({ scene: i + 1, prompt: `Scene ${i + 1} of a man who walks.`, take_id, media_path: clip })) });
+    const exts = (): AgentExtensions => ({
+      tools: [tool('create'), tool('job')], errors: [], close: () => {},
+      call: async (name, args: any) => {
+        if (name === 'ext_mf_create') return JSON.stringify({ job: { id: 'film_1' } });
+        if (args.action !== 'remake') return film();
+        orders.push(args.scenes);
+        for (const s of args.scenes) takes[s.scene - 1] = s.take_id ?? `b${orders.length + 1}`;
+        return film(args.scenes[0].take_id ? 'done' : 'running');
+      },
+    });
+    const replies = [{ content: null, toolCalls: [{ name: 'ext_mf_create', args: { task: 'batch', join: true, prompt: 'x', items: [{ prompt: 'One.' }, { prompt: 'Two.' }] } }] }, { content: 'Queued.', toolCalls: [] }];
+    const run = startRun({ task: 'film', folder: work, mode: 'private' }, async () => replies.shift()!, async () => exts(), { save: true });
+    const faults: Record<string, string[]> = { a1: [], b1: ['Three arms.', 'No hat.'], b2: ['No hat.'], b3: ['Two heads.', 'No hat.'] };
+    let looks = 0;
+    const followed = followResults(run.id, async () => exts(), async () => {}, async (text, jpegs) => {
+      if (!jpegs.length) return 'A man in a black hat walks along the street.';
+      looks++;
+      return JSON.stringify({ problems: text.includes('Scene 1') ? faults.a1 : faults[takes[1]!] });
+    }, 20);
+    await until(() => run.status === 'waiting');
+    answerApproval(run.id, run.steps.find(s => s.status === 'pending')!.id, true);
+    await followed;
+    expect(orders).toEqual([
+      [{ scene: 2, prompt: 'A man in a black hat walks along the street.' }], [{ scene: 2, prompt: 'A man in a black hat walks along the street.' }], [{ scene: 2, take_id: 'b2' }],
+    ]);
+    expect(looks).toBe(4); // scene 1 once, scene 2 after every render
+    expect(run.results![0]).toMatchObject({ state: 'done', rounds: 2, review: { problems: ['Scene 2: No hat.'] } });
+  }, 30_000);
 
   it('refuses a file that was never attached', async () => {
     const r = await call('POST', '/runs', { task: 'x', folder: work, files: [{ id: 'a'.repeat(64), name: 'gone.png' }] });

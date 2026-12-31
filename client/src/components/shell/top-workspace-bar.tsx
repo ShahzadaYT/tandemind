@@ -5,11 +5,11 @@ import type { ChatModels } from '@/hooks/use-chat-models'
 import { MenuButton } from './app-sidebar'
 
 /** The 52px bar above Chat and Agent: who answers on the left, tools on the right. */
-export function TopWorkspaceBar({ models, children, inspector, onInspector }: { models: ChatModels; children?: ReactNode; inspector: boolean; onInspector: () => void }) {
+export function TopWorkspaceBar({ models, onRoute = models.setMode, routeNote, children, inspector, onInspector }: { models: ChatModels; onRoute?: (route: string) => void; routeNote: string; children?: ReactNode; inspector: boolean; onInspector: () => void }) {
   return (
     <header className="flex h-13 shrink-0 items-center gap-2 border-b px-2 sm:px-4">
       <MenuButton />
-      <ModelSwitcher value={models.selected} options={models.options} onPick={models.pick} hubMode={models.hubMode} onHubModeChange={models.setMode} routingStrategy={models.strategy} onRoutingStrategyChange={models.setStrategy} />
+      <ModelSwitcher value={models.selected} options={models.options} onPick={models.pick} hubMode={models.hubMode} onHubModeChange={onRoute} routeNote={routeNote} routingStrategy={models.strategy} onRoutingStrategyChange={models.setStrategy} />
       <span className="hidden gap-1.5 sm:flex">
         {models.sees && <span className="rounded-md bg-emerald-500/12 px-1.5 py-0.5 text-xs font-medium text-emerald-800 dark:text-emerald-300" title="Can look at photos and videos">Vision</span>}
         {models.localOnly && <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground" title="Only models on this PC answer">Private</span>}

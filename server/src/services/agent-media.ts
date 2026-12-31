@@ -16,6 +16,7 @@ import type { ChatMessage } from './agent.js';
 //  Out: photos and clips an extension made. Only paths found in an extension's answer are ever served, by run and number.
 
 export interface AgentFile { id: string; name: string; kind: AttachmentKind }
+export interface FilmScene { scene: number; prompt: string; path: string; takeId: string; problems?: string[] }
 export interface AgentResult {
   /** what makes it unique: the job it comes from, or its path */
   key: string;
@@ -36,6 +37,11 @@ export interface AgentResult {
   verdict?: 'used' | 'changed';
   /** what the model on this PC saw in it */
   review?: Review;
+  /** a film made of scenes: the clip each one has now, and what was wrong with it (problems is missing until it was looked at) */
+  scenes?: FilmScene[];
+  /** the best clip of each scene so far, and how often bad scenes were made again */
+  best?: Record<number, { takeId: string; problems: string[] }>;
+  rounds?: number;
 }
 
 const SHA = /^[0-9a-f]{64}$/;
@@ -145,7 +151,7 @@ function madeWith(args: Record<string, unknown>): string {
 /** How earlier results of this conversation came out, for the next message. The model never sees the files themselves. */
 export function outcomes(results: AgentResult[]): string {
   if (!results.length) return '';
-  const lines = results.slice(-16).map(r => {
+  const lines = results.slice(-50).map(r => {
     const how = r.state === 'waiting' ? 'not ready yet' : r.state === 'failed' ? `failed: ${r.error ?? 'no reason given'}`
       : r.review?.problems?.length ? `wrong: ${r.review.problems.join(' ')}` : r.review?.problems ? 'looked good' : 'made, nobody has looked at it yet';
     return `- ${[r.model, r.made].filter(Boolean).join(', ') || r.name || 'result'}: ${how}${r.verdict === 'used' ? ' (the person kept it)' : ''}${r.prompt ? ` | ${r.prompt.replace(/\s+/g, ' ').slice(0, 90)}` : ''}`;
@@ -161,14 +167,19 @@ export function noteResults(results: AgentResult[], tool: string, args: Record<s
   const said = { ...(typeof args.prompt === 'string' ? { prompt: args.prompt.slice(0, 600) } : {}), ...(madeWith(args) ? { made: madeWith(args) } : {}) };
   if (tool.endsWith('_create')) {
     const jobTool = tools.find(t => t === tool.replace(/_create$/, '_job'));
-    const jobs = (Array.isArray(data.jobs) ? data.jobs : [data.job ?? data]).slice(0, 8);
+    const jobs = (Array.isArray(data.jobs) ? data.jobs : [data.job ?? data]).slice(0, 50);
+    // A batch: the words of each item are in the request, not in the answer. Scenes of one film share one job.
+    const items: any[] = args.task === 'batch' && Array.isArray(args.items) ? args.items : [];
+    const words = (list: any[]) => ({ prompt: [...list.map(x => x?.prompt), args.prompt].filter(x => typeof x === 'string' && x.trim()).join(' ').slice(0, 600) });
     for (const j of jobs) {
       const jobId = j?.job?.id ?? j?.job_id ?? j?.id;
       const model = String((args.task !== 'practice' && args.model_name) || j?.model_name || data.model_name || '').slice(0, 120);
       if (jobTool && typeof jobId === 'string' && !next.some(r => r.key === jobId)) {
         // Practice: every job has its own words and settings.
         const own = { ...(typeof j?.prompt === 'string' ? { prompt: j.prompt.slice(0, 600) } : {}), ...(j?.settings && typeof j.settings === 'object' ? { made: madeWith(j.settings) } : {}) };
-        next.push({ key: jobId, state: 'waiting', jobId, jobTool, ...said, ...own, ...(model ? { model } : {}) });
+        const item = items[Number(j?.item) - 1];
+        const planned = item ? { ...words([item]), made: madeWith({ ...args, ...item }) } : items.length ? words(items) : {};
+        next.push({ key: jobId, state: 'waiting', jobId, jobTool, ...said, ...own, ...planned, ...(model ? { model } : {}) });
       }
     }
   }
@@ -180,7 +191,10 @@ function settle(results: AgentResult[], data: any): AgentResult[] {
   const file = data?.media_path;
   const at = results.findIndex(r => r.key === data?.id);
   if (typeof file === 'string' && path.isAbsolute(file) && mediaKind(file) && fs.existsSync(file)) {
-    const done = { state: 'done' as const, kind: mediaKind(file)!, name: path.basename(file), path: file };
+    const known = results[at]?.scenes ?? [];
+    const scenes: FilmScene[] = (Array.isArray(data.scenes) ? data.scenes : []).filter((s: any) => typeof s?.media_path === 'string' && typeof s.take_id === 'string')
+      .map((s: any) => known.find(k => k.takeId === s.take_id) ?? { scene: Number(s.scene), prompt: String(s.prompt ?? ''), path: s.media_path, takeId: s.take_id });
+    const done = { state: 'done' as const, kind: mediaKind(file)!, name: path.basename(file), path: file, ...(scenes.length ? { scenes } : {}) };
     if (at >= 0) return results.map((r, i) => (i === at ? { ...r, ...done } : r));
     return results.some(r => r.path === file) ? results : [...results, { key: file, ...done }];
   }

@@ -23,6 +23,9 @@ let saved: { url: string; method: string; body: Record<string, unknown> }[]
 let chatBodies: Record<string, unknown>[]
 let stream: ReadableStreamDefaultController<Uint8Array> | null
 let hold = false
+let pref = 'cloud-first'
+let routes: (string | undefined)[] = []
+let stored: Record<string, unknown> = {}
 
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'Content-Type': 'application/json' } })
 const frame = (o: unknown) => new TextEncoder().encode(`data: ${JSON.stringify(o)}\n\n`)
@@ -38,7 +41,7 @@ beforeAll(() => {
 })
 beforeEach(() => {
   localStorage.clear()
-  saved = []; chatBodies = []; stream = null; hold = false; mic.end = undefined; mic.cancelled = 0
+  saved = []; chatBodies = []; stream = null; hold = false; pref = 'cloud-first'; routes = []; stored = {}; mic.end = undefined; mic.cancelled = 0
   box = document.body.appendChild(document.createElement('div'))
   root = createRoot(box)
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -55,10 +58,12 @@ beforeEach(() => {
       if (method === 'GET' && !/conversations\/\d+/.test(url)) return json([])
       const body = init?.body ? JSON.parse(String(init.body)) : {}
       saved.push({ url, method, body })
-      return json({ id: 7, title: body.title ?? 'T', messages: body.messages ?? [] })
+      const id = Number(/conversations\/(\d+)/.exec(url)?.[1] ?? 7)
+      return json({ id, title: body.title ?? 'T', messages: body.messages ?? [], ...(method === 'GET' ? stored : {}) })
     }
     if (url.includes('/v1/chat/completions')) {
       chatBodies.push(JSON.parse(String(init!.body)))
+      routes.push((init!.headers as Record<string, string>)['x-hub-mode'])
       const body = new ReadableStream<Uint8Array>({
         start(c) {
           stream = c
@@ -69,6 +74,7 @@ beforeEach(() => {
       })
       return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
     }
+    if (url.includes('/api/local/status')) return json({ routePref: pref, defaultMode: '' })
     if (url.includes('/api/engine')) return json({ models: [], state: { status: 'idle' } })
     if (url.includes('/api/media')) return json({ models: [] })
     if (/fallback$|profiles/.test(url)) return json([])
@@ -156,5 +162,78 @@ describe('Chat page', () => {
     await act(async () => chatCommand({ do: 'new' }))
     expect(box.textContent).toContain('What are we working on?')
     expect(localStorage.getItem('playground.conversationId')).toBeNull()
+  })
+
+  const ask = async (text: string) => { await type(text); await act(async () => button(en.playground.send).click()) }
+  const picker = () => [...box.querySelectorAll<HTMLButtonElement>('button')].find(b => b.getAttribute('aria-label')?.startsWith('Model: '))!
+  const pickRoute = async (title: string) => {
+    await act(async () => picker().click())
+    await until(() => [...document.querySelectorAll('[role="menuitem"]')].some(m => m.textContent!.includes(title)))
+    await act(async () => ([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(m => m.textContent!.includes(title))!).click())
+  }
+
+  it('an answer goes on while another chat is open, is saved to its own chat, and is there again when you come back', async () => {
+    hold = true
+    await open()
+    await ask('Hi')
+    await until(() => box.textContent!.includes('Ada') && stream && localStorage.getItem('playground.conversationId') === '7')
+    const first = stream!
+    stored = { title: 'Other', messages: [{ role: 'user', content: 'other chat' }], model: 'auto', hubMode: 'cloud' }
+    await act(async () => chatCommand({ do: 'open', id: 8 }))
+    await until(() => box.textContent!.includes('other chat'))
+    expect(button(en.playground.send)).toBeTruthy() // free to ask here meanwhile
+    await act(async () => first.enqueue(frame({ choices: [{ delta: { content: 'won.' } }] })))
+    await tick(20)
+    expect(box.textContent).not.toContain('Ada won.')
+    stored = {}
+    await act(async () => chatCommand({ do: 'open', id: 7 }))
+    await until(() => box.textContent!.includes('Ada won.'))
+    expect(button('Stop')).toBeTruthy()
+    await act(async () => chatCommand({ do: 'new' }))
+    saved = []
+    await act(async () => { first.enqueue(frame({ choices: [{ delta: { content: ' Twice.' } }] })); first.close() })
+    await until(() => saved.length)
+    expect(saved[0].url).toContain('/conversations/7')
+    expect(Object.keys(saved[0].body)).toEqual(['messages']) // not the name or route of the chat now open
+    expect(last()[1]).toMatchObject({ content: 'Ada won. Twice.' })
+    expect(box.textContent).not.toContain('Twice')
+  })
+
+  it('every chat has its own route: nothing picked follows the app, a pick is saved with the chat and never changes the app', async () => {
+    await open()
+    await ask('one')
+    await until(() => last()?.length === 2)
+    expect(routes).toEqual([undefined])
+    expect(picker().textContent).toContain('Auto · Cloud')
+    await pickRoute('Auto · Local only')
+    await until(() => saved.at(-1)!.body.hubMode === 'private')
+    expect(saved.at(-1)!.body).not.toHaveProperty('messages')
+    await ask('two')
+    await until(() => routes.length === 2)
+    expect(routes[1]).toBe('private')
+    await pickRoute('Auto · Smart Mix')
+    await until(() => box.textContent!.includes('Auto · Smart'))
+    await until(() => button(en.playground.send))
+    await ask('three')
+    await until(() => routes.length === 3)
+    expect(routes[2]).toBe('smart')
+    stored = { messages: [], model: 'auto', hubMode: 'cloud' }
+    await act(async () => chatCommand({ do: 'open', id: 8 }))
+    await until(() => picker().textContent!.includes('Auto · Cloud'))
+    const puts = vi.mocked(fetch).mock.calls.filter(([u]) => /route-pref|default-mode/.test(String(u)))
+    expect(puts).toHaveLength(0)
+  })
+
+  it('Private for the whole app is a lock: a chat set to the cloud does not open it', async () => {
+    pref = 'local-only'
+    stored = { messages: [], model: 'auto', hubMode: 'cloud' }
+    localStorage.setItem('playground.conversationId', '8')
+    await open()
+    await until(() => picker().textContent!.includes('Auto · Local'))
+    await pickRoute('Auto · Cloud only')
+    expect(picker().textContent).toContain('Auto · Local')
+    await ask('hello')
+    await until(() => routes.length === 1)
+    expect(routes[0]).toBeUndefined()
   })
 })

@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type { AgentExtensions } from './mcp-client.js';
 import { checkResults, filesNote, keepPicture, keptFile, noteResults, outcomes, withPictures, type AgentFile, type AgentResult } from './agent-media.js';
-import { reviewResult, type LookFn } from './agent-review.js';
+import { betterWords, reviewResult, type LookFn } from './agent-review.js';
 import { pastWork, studioBrief } from './agent-studio.js';
 import { kindOf } from './attachment-ingest.js';
 import { runSearch } from './search.js';
@@ -99,6 +99,8 @@ export interface AgentRun {
   skills: string[];
   model?: string;
   mode?: string;
+  /** the model that answered the last step */
+  answeredBy?: string;
   createdAt: number;
   /** started by the Scheduler: has its own slot, so it cannot block Chat's agent */
   scheduled?: boolean;
@@ -106,6 +108,8 @@ export interface AgentRun {
   root?: string;
   /** an earlier run in this conversation already read something on this PC */
   readPc?: boolean;
+  /** Its task or conversation holds text other people wrote (a web page, an extension), read by an earlier run. */
+  metStrangers?: boolean;
   /** what to do when the chosen model hits a limit: ask to continue on a cloud model, just do it, or neither */
   cloudHelp?: CloudHelp;
   /** this run has been handed to a cloud model */
@@ -312,8 +316,8 @@ export interface RoutingInfo {
   checkMode: () => CheckMode | null;
   /** Can the model on this PC that would do the job look at pictures? */
   canSee?: (model?: string) => boolean;
-  /** Context window (tokens) of the local model that is loaded, if any. */
-  contextTokens?: () => number | null;
+  /** Context window (tokens) of the model that does the job: the cloud model named here ('auto' for the first in line), else the local model that is loaded, if any. */
+  contextTokens?: (cloudModel?: string) => number | null;
 }
 
 /** Characters of history to send: about 70% of the loaded context at ~3.5 characters a token, never below 12k. Unknown context keeps the fixed default. */
@@ -341,7 +345,7 @@ const MEMORY_TOOLS: ReadonlySet<string> = new Set(['remember', 'recall', 'projec
 const quietly = <T>(fn: () => T, otherwise: T): T => { try { return fn(); } catch { return otherwise; } };
 const memoryOn = () => quietly(() => !!getDb() && getSetting('hub_memory') !== 'off', false);
 /** This run has read things other people wrote, so what it wants to remember waits for the person's yes. */
-const metStrangers = (run: AgentRun) => run.steps.some(s => s.kind === 'tool' && !!s.tool && (WEB_TOOLS.has(s.tool) || s.tool.startsWith('ext_') || (s.tool === 'helper' && s.args?.where === 'cloud') || (s.tool === 'run_command' && /\b(git\s+clone|curl|wget|npm\s+i|pip\s+install)\b/i.test(String(s.args?.command ?? '')))));
+export const metStrangers = (run: AgentRun) => !!run.metStrangers || run.steps.some(s => s.kind === 'tool' && !!s.tool && (WEB_TOOLS.has(s.tool) || s.tool.startsWith('ext_') || (s.tool === 'helper' && s.args?.where === 'cloud') || (s.tool === 'run_command' && /\b(git\s+clone|curl|wget|npm\s+i|pip\s+install)\b/i.test(String(s.args?.command ?? '')))));
 const WEB_TOOLS: ReadonlySet<string> = new Set(['web_search', 'fetch_url']);
 /** Tools whose result can contain something private from this PC. */
 const readsThisPc = (tool?: string) => !!tool && (['list_folder', 'read_file', 'search_files', 'repo_map', 'edit_file', 'edit_lines', 'run_command', 'read_skill_file', 'recall', 'view_image', 'look_back', 'start_program', 'read_program'].includes(tool) || tool.startsWith('ext_'));
@@ -755,6 +759,8 @@ const approvals = new Map<string, { stepId: number; resolve: (ok: boolean) => vo
 
 const systemPrompt = (run: AgentRun, exts?: AgentExtensions, skills: SkillDoc[] = []) =>
   `You are a careful assistant working in the folder "${run.folder}". Use the tools to do the task; paths are relative to that folder and nothing outside it can be touched.\n` +
+  // Without this a model takes the year it was trained in for now, and old news for new.
+  `Today is ${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}. What you remember can be older than that.\n` +
   `Tools: ${[...toolList(run.allowWeb, skills.length > 0), ...(isLazy(exts) ? ['find_tool', 'use_tool'] : exts?.tools.map(t => t.name) ?? [])].join(', ')}.${isLazy(exts) ? ` The extensions (${[...new Set(exts!.tools.map(t => t.server))].join(', ')}) have ${exts!.tools.length} more tools: look for one with find_tool, then call it with use_tool.` : ''} write_file, edit_file, run_command and every ext_ tool wait for the person to approve each call, so make each one count and explain briefly why.\n` +
   `Commands run in ${process.platform === 'win32' ? 'cmd.exe on Windows (use Windows syntax)' : 'sh'} and cannot answer prompts, so pass flags like -y. To copy or install a GitHub project: git clone it, read its README, then run its install command with run_command (cd into the cloned folder in the same command).\n` +
   `To orient quickly in a project, call repo_map first; use search_files to find specific text. To change a file that exists, read it and use edit_file with a small exact snippet; do not rewrite whole files.\n` +
@@ -800,7 +806,7 @@ export function startRun(
   input: { task: string; folder: string; model?: string; mode?: string; maxSteps?: number; allowWeb?: boolean; skills?: string[]; followUp?: string; cloudHelp?: CloudHelp; files?: { id: string; name: string }[] },
   chat: ChatFn,
   openExtensions?: () => Promise<AgentExtensions>,
-  opts: { scheduled?: boolean; save?: boolean; learn?: boolean; cloudReady?: () => boolean; isLocalModel?: (name: string) => boolean; routing?: RoutingInfo } = {},
+  opts: { scheduled?: boolean; save?: boolean; learn?: boolean; /** The task quotes another bot that read this PC, or text from outside. */ readPc?: boolean; metStrangers?: boolean; cloudReady?: () => boolean; isLocalModel?: (name: string) => boolean; routing?: RoutingInfo } = {},
 ): AgentRun {
   const task = (input.task ?? '').trim();
   if (!task) throw new AgentError('Say what the agent should do');
@@ -835,7 +841,8 @@ export function startRun(
   };
   // An attached file is something from this PC: a cloud model needs a yes, also when an earlier message had one.
   if (files.length) Object.assign(run, { files, readPc: true });
-  if (parent && hasReadPc(parent)) run.readPc = true;
+  if (opts.readPc || (parent && hasReadPc(parent))) run.readPc = true;
+  if (opts.metStrangers || (parent && metStrangers(parent))) run.metStrangers = true;
   if (parent?.cloudOk && !files.length) run.cloudOk = true;
   if (parent?.sessionApproved) run.sessionApproved = true;
   if (parent?.notes) run.notes = parent.notes; // same history, so the same notes stand for its start
@@ -859,7 +866,7 @@ export function startRun(
 }
 
 /** Has this conversation put anything from this PC in front of the model? A failed tool counts: its output can quote files. */
-const hasReadPc = (run: AgentRun) => !!run.readPc || run.steps.some(s => s.kind === 'tool' && (s.status === 'done' || s.status === 'failed') && readsThisPc(s.tool));
+export const hasReadPc = (run: AgentRun) => !!run.readPc || run.steps.some(s => s.kind === 'tool' && (s.status === 'done' || s.status === 'failed') && readsThisPc(s.tool));
 /** Answer modes in which a cloud model sees the prompt by design. */
 const CLOUD_MODES: ReadonlySet<string> = new Set(['cloud', 'draft-review', 'cloud-review', 'race', 'escalate']);
 class SendDeclined extends Error {}
@@ -996,6 +1003,8 @@ async function loop(run: AgentRun, chat: ChatFn, ctl: AbortController, openExten
     if (run.mode === 'draft-review' || run.mode === 'cloud-review') return run.mode;
     return !run.mode && (!run.model || run.model === 'auto') ? routing.checkMode() : null;
   };
+  /** Does a cloud model do this job? */
+  const cloudJob = () => !isPrivate() && (!!run.onCloud || run.mode === 'cloud' || (!!run.model && run.model !== 'auto' && !isLocalModel(run.model)));
   /** What was learned from the person's photos and clips may be shown to the model: it is the one on this PC, and from here
    *  on a cloud model needs a yes. Not when the person chose a cloud model for this. */
   const keepHome = (): boolean => {
@@ -1215,10 +1224,11 @@ async function loop(run: AgentRun, chat: ChatFn, ctl: AbortController, openExten
       run.modelCalls++;
       let reply: ChatReply;
       try {
-        const budget = Math.max(12_000, historyBudget(routing.contextTokens?.()) * room - toolChars);
+        const budget = Math.max(12_000, historyBudget(routing.contextTokens?.(cloudJob() ? run.model ?? 'auto' : undefined)) * room - toolChars);
         await takeNotes(budget);
         const sent = fitMessages(withNotes(messages, run.notes, taskAt, budget), budget, fit);
         reply = await callModel(withScratchpad(run, sent, fit.cut, pad), tools);
+        run.answeredBy = reply.model ?? run.answeredBy;
       } catch (e) {
         if (signal.aborted) throw e;
         if (e instanceof SendDeclined) {
@@ -1381,7 +1391,7 @@ async function loop(run: AgentRun, chat: ChatFn, ctl: AbortController, openExten
       // Writing over a file it has never looked at is how good values get lost.
       if (!invalid && call.name === 'write_file' && overwritesUnseen(run, String(call.args.path ?? ''))) invalid = `${String(call.args.path)} already exists and you have not read all of it. Read it first (a long file in parts, to its last line), then change only what must change with edit_file.`;
       const maker = exts?.tools.find(t => t.name === call.name && t.tool === 'mf_create');
-      if (!invalid && maker && !briefed && call.args.task !== 'practice') {
+      if (!invalid && maker && !briefed && call.args.task !== 'practice' && call.args.task !== 'grey') {
         briefed = true;
         const list = exts!.tools.find(t => t.server === maker.server && t.tool === 'mf_models');
         // A list of what is installed: it changes nothing, so nobody has to approve it.
@@ -1511,7 +1521,7 @@ export function refreshResults(runId: string, openExtensions: (only?: string[]) 
     const exts = await openExtensions(run.results.flatMap(r => (r.state === 'waiting' && r.jobTool) || []));
     try {
       const signal = AbortSignal.timeout(15_000);
-      const found = await checkResults(run.results, (tool, args) => exts.call(tool, args, signal));
+      const found = await checkResults(run.results, (tool, args) => exts.call(tool, args, signal, 200_000)); // a film lists all its scenes
       // The run may have gone on meanwhile: only take over what was settled.
       const lost = Date.now() - run.createdAt > 24 * 3_600_000;
       run.results = run.results.map(r => (r.state !== 'waiting' ? r : found.find(f => f.key === r.key && f.state !== 'waiting') ?? (lost ? { ...r, state: 'failed', error: 'Nothing came back within a day' } : r)));
@@ -1531,11 +1541,60 @@ export async function followResults(runId: string, openExtensions: (only?: strin
   const nap = () => new Promise<void>(r => { setTimeout(r, everyMs).unref(); });
   while (['running', 'waiting'].includes(runs.get(runId)?.status ?? '')) await nap();
   const waiting = async () => !!(await refreshResults(runId, openExtensions).catch(() => getRun(runId)))?.results?.some(r => r.state === 'waiting');
-  if (await waiting()) {
-    await letGo().catch(() => {}); // a running answer is finished first
-    do await nap(); while (await waiting());
-  }
+  following.add(runId);
+  try {
+    do {
+      if (!(await waiting())) continue;
+      await letGo().catch(() => {}); // a running answer is finished first
+      do await nap(); while (await waiting());
+    } while (await checkFilms(runId, openExtensions, look).catch(e => { console.warn(`[agent] could not check the scenes: ${e instanceof Error ? e.message : String(e)}`); return false; }));
+  } finally { following.delete(runId); }
   lookAtResults(runId, look);
+}
+
+/** Runs whose films are checked scene by scene right now, so the page does not start a second look. */
+const following = new Set<string>();
+/** Bad scenes are made again this often; then the best clip of each scene stays. */
+const REMAKES = 2;
+/** The model on this PC looks at every scene of a finished film and has the bad ones made again. True when scenes are being made. */
+async function checkFilms(runId: string, openExtensions: (only?: string[]) => Promise<AgentExtensions>, look: LookFn): Promise<boolean> {
+  if (!memoryOn()) return false;
+  const films = () => (held(runId)?.results ?? []).filter(r => r.state === 'done' && r.scenes?.length && r.jobTool && !r.review);
+  let again = false;
+  for (const { key } of films()) {
+    const film = () => held(runId)?.results?.find(r => r.key === key); // the conversation may go on, or be deleted, meanwhile
+    const change = (more: Partial<AgentResult>) => { const run = held(runId); const r = film(); if (run && r) { Object.assign(r, more); saveRun(run, transcripts.get(runId) ?? []); } };
+    const start = film()!;
+    const signal = AbortSignal.timeout(start.scenes!.length * 5 * 60_000);
+    const scenes = start.scenes!.map(s => ({ ...s }));
+    const best = { ...start.best };
+    for (const s of scenes) {
+      if (s.problems) continue;
+      if (!(await waitForCard(() => signal.aborted))) return again;
+      const seen = await reviewResult({ key, state: 'done', kind: 'video', path: s.path, prompt: s.prompt }, look, signal).catch(() => undefined);
+      if (!seen?.problems) continue; // it could not look: that is no reason to make it again
+      s.problems = seen.problems;
+      if (!best[s.scene] || s.problems.length < best[s.scene]!.problems.length) best[s.scene] = { takeId: s.takeId, problems: s.problems };
+    }
+    change({ scenes, best });
+    const bad = scenes.filter(s => s.problems?.length);
+    const more = bad.length > 0 && (start.rounds ?? 0) < REMAKES;
+    const orders: Record<string, unknown>[] = [];
+    for (const s of bad) {
+      if (more) orders.push({ scene: s.scene, prompt: await betterWords(s.prompt, s.problems!, look, signal) });
+      else if (best[s.scene] && best[s.scene]!.takeId !== s.takeId) orders.push({ scene: s.scene, take_id: best[s.scene]!.takeId });
+    }
+    if (orders.length && film()) {
+      const exts = await openExtensions([start.jobTool!]);
+      try {
+        const answer = await exts.call(start.jobTool!, { action: 'remake', job_id: start.jobId, scenes: orders }, AbortSignal.timeout(10 * 60_000), 200_000);
+        if (more && /"state":\s*"(running|queued)"/.test(answer)) { change({ state: 'waiting', rounds: (start.rounds ?? 0) + 1 }); again = true; continue; }
+        if (!more && /"state":\s*"done"/.test(answer)) { change({ state: 'waiting' }); again = true; } // joined again: ask where the new file is
+      } finally { exts.close(); }
+    }
+    change({ review: { state: 'done', problems: scenes.map(s => ({ ...s, problems: best[s.scene]?.problems ?? s.problems })).filter(s => s.problems?.length).map(s => `Scene ${s.scene}: ${s.problems!.join(' ')}`).slice(0, 8) } });
+  }
+  return again;
 }
 
 const looking = new Set<string>();
@@ -1545,7 +1604,7 @@ export const isLooking = (key: string) => looking.has(key);
  *  could not look at gets an empty review, so it is not tried again and again. */
 export function lookAtResults(runId: string, look: LookFn): void {
   const run = held(runId);
-  if (!run || !memoryOn() || Date.now() - run.createdAt > 24 * 3_600_000) return;
+  if (!run || !memoryOn() || following.has(runId) || Date.now() - run.createdAt > 24 * 3_600_000) return;
   for (const { key } of (run.results ?? []).filter(r => r.state === 'done' && r.prompt && !r.review && !looking.has(r.key))) {
     looking.add(key);
     lookLine = lookLine.then(async () => {

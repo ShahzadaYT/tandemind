@@ -852,7 +852,14 @@ export async function useLocalModel(db: Db, res: { once(event: 'close', fn: () =
   // Said at once: waiting for the card would not make the cloud allowed.
   const asked = (res as { req?: { headers?: Record<string, unknown>; body?: { hub_mode?: unknown } } }).req;
   if (pref === 'local-only' && (asked?.headers?.['x-hub-mode'] ?? asked?.body?.hub_mode) === 'cloud') throw new LocalLaneError('Local only is on, so cloud models are off. Change it under Models > On this PC to use them.', 400);
-  if (id !== undefined || stayLocal || pref !== 'cloud-first') await lookBeforeLoad();
+  // Picked by name and not on this PC: it answers from somewhere else, so who has the graphics card does not matter.
+  if (id !== undefined && state.model?.id !== id && !recentScan().some(m => m.id === id)) {
+    if (pref === 'local-only') throw new LocalLaneError('Local only is on, so cloud models are off. Change it under Models > On this PC to use them.', 400);
+    if (!stayLocal) return name;
+  }
+  // This chat is set to the cloud: the model on this PC is neither started nor waited for.
+  if (!stayLocal && askedMode(res) === 'cloud') return name;
+  if (id !== undefined || stayLocal || pref !== 'cloud-first' || worksHere(res)) await lookBeforeLoad();
   if (cardLent()) {
     if (id !== undefined || stayLocal) {
       if (!await waitForCard(() => !!res.destroyed, LENT_WAIT_MS)) throw new LocalLaneError(CARD_BUSY, 503);
@@ -882,17 +889,31 @@ export async function useLocalModel(db: Db, res: { once(event: 'close', fn: () =
   return local ? id : name;
 }
 
+const askedMode = (res: object): unknown => {
+  const req = (res as { req?: { headers?: Record<string, unknown>; body?: { hub_mode?: unknown } } }).req;
+  return req?.headers?.['x-hub-mode'] ?? req?.body?.hub_mode;
+};
+/** This request names a way of answering that the model on this PC has a part in, whatever the setting for the whole app says. */
+const worksHere = (res: object) => ['draft-review', 'cloud-review', 'race', 'escalate'].includes(String(askedMode(res)));
+
 /** Whether this request may not go to a cloud model. Automatic decides by the words, unless the request names its mode. */
 function keepLocal(res: object, pref: RoutePref): boolean {
   const req = (res as { req?: { headers?: Record<string, unknown>; body?: { hub_mode?: unknown; messages?: unknown } } }).req;
-  if (req?.headers && req.headers['x-hub-mode'] === undefined && req.body?.hub_mode === undefined && looksPrivate(req.body?.messages)) req.headers['x-hub-mode'] = 'private';
+  // 'smart': this chat is on Automatic, also when the app as a whole is set to something else.
+  const smart = req?.headers?.['x-hub-mode'] === 'smart';
+  if (req?.headers && (smart || (req.headers['x-hub-mode'] === undefined && req.body?.hub_mode === undefined))) {
+    if (looksPrivate(req.body?.messages)) req.headers['x-hub-mode'] = 'private';
+    else if (smart && pref === 'cloud-first') req.headers['x-hub-mode'] = 'escalate';
+    else if (smart && getSetting('hub_default_mode')) req.headers['x-hub-mode'] = 'off';
+    else if (smart) delete req.headers['x-hub-mode'];
+  }
   return pref === 'local-only' || (req?.headers?.['x-hub-mode'] ?? req?.body?.hub_mode) === 'private';
 }
 
 /** A request that names no model: bring the last model back when the engine is idle (not when you unloaded it yourself). */
 async function warmLocal(db: Db, pref: RoutePref, purpose: 'chat' | 'agent', res: object, stayLocal = pref === 'local-only'): Promise<void> {
   // Cloud first leaves the GPU alone, unless the local model is the checker of the cloud's answer.
-  if ((pref === 'cloud-first' && !stayLocal && getSetting('hub_default_mode') !== 'cloud-review') || pausedByUser || (state.status === 'ready' && purpose !== 'agent')) return;
+  if ((pref === 'cloud-first' && !stayLocal && !worksHere(res) && getSetting('hub_default_mode') !== 'cloud-review') || pausedByUser || (state.status === 'ready' && purpose !== 'agent')) return;
   const id = getSetting('hub_last_model');
   if (!id) return;
   if (state.status === 'error' && !stayLocal && Date.now() - warmFailedAt < 60_000) { noteSwitch(res, 'pc-busy'); return; } // do not retry a failing load on every request

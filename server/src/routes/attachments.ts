@@ -33,7 +33,7 @@ attachmentsRouter.post('/ingest', (req: Request, res: Response) => {
       for (const f of files) {
         if (res.destroyed) return; // the person took it back: stop working on it
         try {
-          const read = await ingestFile(getDb(), f.path, f.originalname, f.mimetype, local);
+          const read = await ingestFile(getDb(), f.path, f.originalname, f.mimetype, local, req.query.private === '1');
           // The Agent hands files on to other programs, which need the file itself.
           if (req.query.keep === '1') keepFile(read, f.path);
           attachments.push(read);

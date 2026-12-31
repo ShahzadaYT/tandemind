@@ -5,7 +5,7 @@ import type {
 } from '@freellmapi/shared/types.js';
 import { BaseProvider, providerHttpError, type CompletionOptions, type KeyValidationResult, type KeyValidationFailure } from './base.js';
 import { extendedBodyParams, resolveMaxTokens } from '../lib/sampling-params.js';
-import { contentToString, contentHasImage } from '../lib/content.js';
+import { contentToString, contentHasImage, oneSystemFirst } from '../lib/content.js';
 import { extractThinkFromMessage } from '../lib/think-tags.js';
 import { recordQuotaObservationsFromResponse, type QuotaObservationContext } from '../services/provider-quota.js';
 import { providerTimeoutMs } from '../lib/provider-timeout.js';
@@ -24,17 +24,18 @@ import { startCloudflareCall, type CloudflareNeuronCall } from '../services/clou
 // PROVIDER_TIMEOUT_CLOUDFLARE overrides (#547).
 const CHAT_TIMEOUT_MS = providerTimeoutMs('cloudflare', 60_000);
 const GLM_47_FLASH_TIMEOUT_MS = 200_000;
+const TOOLS_TIMEOUT_MS = 180_000;
 
 export class CloudflareProvider extends BaseProvider {
   readonly platform = 'cloudflare' as const;
   readonly name = 'Cloudflare Workers AI';
 
-  private timeoutFor(modelId: string, override?: number): number {
+  private timeoutFor(modelId: string, override?: number, tools = false): number {
     if (override !== undefined) return override;
     if (CHAT_TIMEOUT_MS <= 0) return CHAT_TIMEOUT_MS;
-    return modelId === '@cf/zai-org/glm-4.7-flash'
-      ? Math.max(CHAT_TIMEOUT_MS, GLM_47_FLASH_TIMEOUT_MS)
-      : CHAT_TIMEOUT_MS;
+    if (modelId === '@cf/zai-org/glm-4.7-flash') return Math.max(CHAT_TIMEOUT_MS, GLM_47_FLASH_TIMEOUT_MS);
+    // A tool call can hold a whole file, and the answer comes in one piece: a minute cut those off.
+    return tools ? Math.max(CHAT_TIMEOUT_MS, TOOLS_TIMEOUT_MS) : CHAT_TIMEOUT_MS;
   }
 
   // Charge the call's estimated neurons before it goes out (#neurons): on
@@ -56,9 +57,11 @@ export class CloudflareProvider extends BaseProvider {
   // Cloudflare's OpenAI-compat endpoint:
   //   - rejects `content: null` on assistant messages that carry tool_calls,
   //     even though the OpenAI spec allows it (collapse to '');
-  //   - doesn't accept the array content envelope, so flatten to string.
+  //   - doesn't accept the array content envelope, so flatten to string;
+  //   - its Qwen models answer 400 to a system message that is not the first one, and the
+  //     note for a model that takes over from another adds a second one.
   private normalizeMessages(messages: ChatMessage[]): ChatMessage[] {
-    return messages.map(m => ({
+    return oneSystemFirst(messages).map(m => ({
       ...m,
       content: m.role === 'user' && contentHasImage(m.content)
         ? m.content
@@ -73,6 +76,8 @@ export class CloudflareProvider extends BaseProvider {
     options?: CompletionOptions,
     quotaContext?: QuotaObservationContext,
   ): Promise<ChatCompletionResponse> {
+    // Cloudflare ends an unstreamed answer after 120 s (408), too short for a step that writes a file.
+    if (options?.tools?.length) return this.gathered(apiKey, messages, modelId, options, quotaContext);
     const { accountId, token } = this.parseKey(apiKey);
     const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1/chat/completions`;
     const maxTokens = resolveMaxTokens(this.platform, options?.max_tokens, options?.contextBudget);
@@ -98,7 +103,7 @@ export class CloudflareProvider extends BaseProvider {
       }),
       // 'request' bounds: the deadline covers the body read too, so a 200
       // whose body hangs aborts instead of stalling res.json() forever.
-    }, this.timeoutFor(modelId, options?.timeoutMs), { signal: options?.signal, timeoutBounds: 'request' })
+    }, this.timeoutFor(modelId, options?.timeoutMs, !!options?.tools?.length), { signal: options?.signal, timeoutBounds: 'request' })
       // No answer (timeout, transport): Cloudflare may still bill, so keep the
       // call's likely cost, and close the reservation.
       .catch((e: unknown) => { meter.settle(null); throw e; });
@@ -130,6 +135,42 @@ export class CloudflareProvider extends BaseProvider {
     }
     data._routed_via = { platform: 'cloudflare', model: modelId };
     return data;
+  }
+
+  /** A streamed answer, put together as one completion. */
+  private async gathered(apiKey: string, messages: ChatMessage[], modelId: string, options: CompletionOptions, quotaContext?: QuotaObservationContext): Promise<ChatCompletionResponse> {
+    let first: ChatCompletionChunk | undefined;
+    let usage: ChatCompletionChunk['usage'];
+    let finish: string | null = null;
+    let content = '';
+    let reasoning = '';
+    const calls: { id: string; type: 'function'; function: { name: string; arguments: string } }[] = [];
+    // The stream has only a limit on silence, so the whole answer gets one here.
+    const limit = this.timeoutFor(modelId, options.timeoutMs, true);
+    const signal = limit > 0 ? AbortSignal.any([AbortSignal.timeout(limit), ...(options.signal ? [options.signal] : [])]) : options.signal;
+    for await (const chunk of this.streamChatCompletion(apiKey, messages, modelId, { ...options, signal }, quotaContext)) {
+      first ??= chunk;
+      if (chunk.usage) usage = chunk.usage;
+      const choice = chunk.choices?.[0];
+      if (choice?.finish_reason) finish = choice.finish_reason;
+      content += choice?.delta?.content ?? '';
+      reasoning += choice?.delta?.reasoning_content ?? '';
+      for (const c of (choice?.delta?.tool_calls ?? []) as { index?: number; id?: string; function?: { name?: string; arguments?: string } }[]) {
+        const call = (calls[c.index ?? 0] ??= { id: '', type: 'function', function: { name: '', arguments: '' } });
+        if (c.id) call.id = c.id;
+        if (c.function?.name) call.function.name = c.function.name;
+        call.function.arguments += c.function?.arguments ?? '';
+      }
+    }
+    // Without an ending it was cut off: half a file must not pass for a whole one.
+    if (!first || !finish) throw new Error('Cloudflare API error: the answer stopped before its end');
+    const message = { role: 'assistant', content, ...(reasoning ? { reasoning_content: reasoning } : {}), ...(calls.length ? { tool_calls: calls.filter(Boolean) } : {}) };
+    extractThinkFromMessage(message as never);
+    return {
+      id: first.id, object: 'chat.completion', created: first.created, model: first.model,
+      choices: [{ index: 0, message, finish_reason: finish }], ...(usage ? { usage } : {}),
+      _routed_via: { platform: 'cloudflare', model: modelId },
+    } as unknown as ChatCompletionResponse;
   }
 
   async *streamChatCompletion(
@@ -165,7 +206,7 @@ export class CloudflareProvider extends BaseProvider {
       }),
       // Default 'headers' bounds: the deadline dies at response headers, and
       // the client signal + stall watchdog own the stream from there.
-    }, this.timeoutFor(modelId, options?.timeoutMs), { signal: options?.signal })
+    }, this.timeoutFor(modelId, options?.timeoutMs, !!options?.tools?.length), { signal: options?.signal })
       .catch((e: unknown) => { meter.settle(null); throw e; });
     recordQuotaObservationsFromResponse(res, {
       platform: this.platform,
@@ -192,7 +233,7 @@ export class CloudflareProvider extends BaseProvider {
     let chars = 0;
     let finished = false;
     try {
-      for await (const chunk of this.readSseStream(res, { firstByteTimeoutMs: this.timeoutFor(modelId, options?.timeoutMs) })) {
+      for await (const chunk of this.readSseStream(res, { firstByteTimeoutMs: this.timeoutFor(modelId, options?.timeoutMs, !!options?.tools?.length) })) {
         if (chunk.usage) usage = chunk.usage;
         for (const choice of chunk.choices ?? []) {
           const d = choice?.delta;

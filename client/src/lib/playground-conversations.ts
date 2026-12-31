@@ -106,6 +106,8 @@ export interface ConversationSummary {
 export interface Conversation extends Omit<ConversationSummary, 'messageCount'> {
   messages: ChatMessage[]
   systemPrompt: string | null
+  /** The route picked for this chat; null = as the whole app is set. */
+  hubMode?: string | null
 }
 
 export interface ConversationPatch {
@@ -113,6 +115,7 @@ export interface ConversationPatch {
   messages?: ChatMessage[]
   model?: string | null
   systemPrompt?: string | null
+  hubMode?: string | null
 }
 
 /** localStorage key holding the conversation the Playground had open. */

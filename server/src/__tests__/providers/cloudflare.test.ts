@@ -49,6 +49,51 @@ describe('CloudflareProvider', () => {
   });
 
 
+  describe('a step with tools, streamed because Cloudflare ends an unstreamed answer after 120 seconds', () => {
+    const tools = [{ type: 'function', function: { name: 'write_file', parameters: {} } }] as any;
+    const answer = (chunks: object[]) => vi.spyOn(global, 'fetch').mockImplementation(async (_u, init) => {
+      expect(JSON.parse((init as any).body).stream).toBe(true);
+      return new Response(chunks.map(c => `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 1, model: 'm', ...c })}\n\n`).join('') + 'data: [DONE]\n\n', { status: 200 });
+    });
+    const part = (delta: object, finish_reason: string | null = null) => ({ choices: [{ index: 0, delta, finish_reason }] });
+    const call = (index: number, more: object) => ({ tool_calls: [{ index, ...more }] });
+
+    it('comes back whole: text, two calls and the usage', async () => {
+      answer([
+        part({ role: 'assistant', content: 'Wri' }), part({ content: 'ting.' }),
+        part(call(0, { id: 'a', type: 'function', function: { name: 'write_file', arguments: '{"path":' } })), part(call(0, { function: { arguments: '"x"}' } })),
+        part(call(1, { id: 'b', type: 'function', function: { name: 'write_file', arguments: '{}' } })), part({}, 'tool_calls'),
+        { choices: [], usage: { prompt_tokens: 7, completion_tokens: 9, total_tokens: 16 } },
+      ]);
+      const r = await provider.chatCompletion('a:t', [{ role: 'user', content: 'Hi' }], '@cf/qwen/qwen3.8-27b', { tools });
+      expect(r.choices[0]).toMatchObject({ finish_reason: 'tool_calls', message: { content: 'Writing.', tool_calls: [
+        { id: 'a', function: { name: 'write_file', arguments: '{"path":"x"}' } }, { id: 'b', function: { name: 'write_file', arguments: '{}' } },
+      ] } });
+      expect(r.usage?.completion_tokens).toBe(9);
+    });
+
+    it('an answer that stops before its end is an error, not half a file', async () => {
+      answer([part(call(0, { id: 'a', function: { name: 'write_file', arguments: '{"content":"half' } }))]);
+      await expect(provider.chatCompletion('a:t', [{ role: 'user', content: 'Hi' }], '@cf/qwen/qwen3.8-27b', { tools })).rejects.toThrow();
+    });
+  });
+
+  it('sends one system message, first: its Qwen models refuse any other', async () => {
+    let body: any = null;
+    vi.spyOn(global, 'fetch').mockImplementation(async (_url, init) => {
+      body = JSON.parse((init as any).body);
+      return { ok: true, json: async () => ({ choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }] }) } as any;
+    });
+    await provider.chatCompletion('a:t', [
+      { role: 'system', content: 'You are the agent.' }, { role: 'system', content: 'You take over from another model.' },
+      { role: 'user', content: 'Hi' }, { role: 'system', content: 'Late note.' }, { role: 'assistant', content: 'Yes?' },
+    ], '@cf/qwen/qwen3.8-27b');
+    expect(body.messages).toEqual([
+      { role: 'system', content: 'You are the agent.\n\nYou take over from another model.\n\nLate note.' },
+      { role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Yes?' },
+    ]);
+  });
+
   it('preserves multimodal user image_url blocks', async () => {
     let capturedBody: any = null;
 

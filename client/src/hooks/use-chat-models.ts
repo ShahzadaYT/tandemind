@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { buildModelOptions } from '@/lib/model-groups'
-import { readHubMode, writeHubMode } from '@/lib/hub-modes'
+import { appHubMode, readHubMode, writeHubMode } from '@/lib/hub-modes'
 import {
   readReasoningPrefs, reasoningControlFor, resolveReasoning, setReasoningChoice, writeReasoningPrefs,
   type ReasoningChoice, type ReasoningControl, type ReasoningPrefs,
@@ -48,29 +48,30 @@ export function useEngine() {
   }).data
 }
 
-/** Which model answers, and everything the pickers of Chat and Agent need to offer one. */
-export function useChatModels() {
+/**
+ * Which model answers, and everything the pickers of Chat and Agent need to offer one.
+ * The route of Auto belongs to one chat (or to the next Agent jobs), never to the whole app: that one is
+ * set under Models. Private for the whole app is a lock no chat can open.
+ */
+export function useChatModels(page: 'chat' | 'agent') {
   const { t } = useI18n()
   const queryClient = useQueryClient()
   const engine = useEngine()
   const [selected, setSelected] = useState(() => localStorage.getItem('playground.model') ?? 'auto')
-  const [hubMode, setHubMode] = useState(readHubMode)
+  /** null: nothing picked here, so it follows the app. */
+  const [route, setRoute] = useState<string | null>(() => (page === 'agent' ? readHubMode() : null))
   const [reasoningPrefs, setReasoningPrefs] = useState<ReasoningPrefs>(readReasoningPrefs)
 
+  const { data: status } = useQuery<{ routePref?: string; defaultMode?: string }>({ queryKey: ['local-status'], queryFn: () => apiFetch('/api/local/status') })
+  const locked = status?.routePref === 'local-only'
+  const hubMode = locked ? 'private' : route ?? appHubMode(status?.routePref, status?.defaultMode)
+
   const pick = (v: string) => { setSelected(v); localStorage.setItem('playground.model', v) }
-  const updateHubMode = (id: string) => { setHubMode(id); writeHubMode(id) }
-  /** The routing of Auto is one setting for the whole app, so it is saved on the server too. */
   const setMode = (id: string) => {
-    updateHubMode(id)
+    if (locked && id !== 'private') { toast.info('Private is on for the whole app. Change it under Models, How answers are made.'); return }
+    setRoute(id)
+    if (page === 'agent') writeHubMode(id)
     if (selected !== 'auto') pick('auto')
-    const pref = id === 'private' ? 'local-only' : id === 'cloud' ? 'cloud-first' : 'local-first'
-    const mode = id === 'private' || id === 'cloud' || id === 'draft-review' ? id : ''
-    void Promise.all([
-      apiFetch('/api/local/route-pref', { method: 'PUT', body: JSON.stringify({ pref }) }),
-      apiFetch('/api/local/default-mode', { method: 'PUT', body: JSON.stringify({ mode }) }),
-    ])
-      .then(() => Promise.all([queryClient.invalidateQueries({ queryKey: ['local-status'] }), queryClient.invalidateQueries({ queryKey: ['voice-status'] })]))
-      .catch(() => { /* offline or a unit test */ })
   }
 
   const { data: entries = [] } = useQuery<FallbackEntry[]>({ queryKey: ['fallback'], queryFn: () => apiFetch('/api/fallback') })
@@ -82,7 +83,6 @@ export function useChatModels() {
   }
   // Every custom chain is served as an `auto:<name>` model (#1021); the id is made the way routes/proxy.ts makes it.
   const { data: chains = [] } = useQuery<Chain[]>({ queryKey: ['profiles'], queryFn: () => apiFetch('/api/profiles') })
-  const { data: status } = useQuery<{ routePref?: string }>({ queryKey: ['local-status'], queryFn: () => apiFetch('/api/local/status') })
   const disk = engine?.models ?? []
 
   const available = entries.filter(e => e.keyCount > 0 && e.enabled)
@@ -114,13 +114,16 @@ export function useChatModels() {
   const running = engine?.state?.status === 'ready' || engine?.state?.status === 'loading' ? engine.state.model : undefined
   const sees = picked ? !!picked.mmproj
     : available.some(e => e.supportsVision && (e.canonicalId ?? e.modelId) === selected)
-  const localOnly = hubMode === 'private' || status?.routePref === 'local-only'
+  const localOnly = locked || (selected === 'auto' && hubMode === 'private')
 
   const reasoningControl = reasoningControlFor(selected, available)
   const reasoningChoice = resolveReasoning(reasoningPrefs, selected, reasoningControl)
 
   return {
-    selected, pick, options, hubMode, updateHubMode, setMode, strategy: routing?.strategy, setStrategy, engine, localOnly,
+    selected, pick, options, hubMode, route, setRoute, locked, setMode,
+    /** For a job: Automatic also when the app as a whole is set to the cloud. */
+    agentMode: route === '' && status?.routePref === 'cloud-first' ? 'escalate' : hubMode,
+    strategy: routing?.strategy, setStrategy, engine, localOnly,
     label: options.find(o => o.value === selected)?.label ?? selected,
     /** Files are read at full size for a model on this PC, smaller for the cloud. */
     target: (isLocal || (byServer && hubMode !== 'cloud') ? 'local' : 'cloud') as 'local' | 'cloud',

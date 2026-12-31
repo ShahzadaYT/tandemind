@@ -71,6 +71,7 @@ const LOCAL_HUB_KEY_PREFIX_FILENAME = '20261216_000002_local_hub_key_prefix.ts';
 const ATTACHMENTS_V2_FILENAME = '20261229_000001_attachments_v2.ts';
 const MEMORIES_FILENAME = '20261229_000002_memories.ts';
 const MEMORY_OUTCOMES_FILENAME = '20261229_000003_memory_outcomes.ts';
+const CONVERSATION_ROUTE_FILENAME = '20261231_000001_conversation_route.ts';
 
 interface SchemaRow {
   type: string;
@@ -189,6 +190,7 @@ describe('migration round trip', () => {
         ATTACHMENTS_V2_FILENAME,
         MEMORIES_FILENAME,
         MEMORY_OUTCOMES_FILENAME,
+        CONVERSATION_ROUTE_FILENAME,
       ]);
     } finally {
       db.close();

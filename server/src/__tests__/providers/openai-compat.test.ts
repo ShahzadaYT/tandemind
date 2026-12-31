@@ -184,6 +184,14 @@ describe('OpenAICompatProvider', () => {
     expect(delays).not.toContain(15_000);
   });
 
+  it('gives a step with tools three minutes, unless the person set a limit', () => {
+    const limit = (options?: object) => (new OpenAICompatProvider({ platform: 'kilo', name: 'Kilo', baseUrl: 'https://x.test/v1' }) as any).timeoutFor(options);
+    const tools = [{ type: 'function', function: { name: 'edit_file', parameters: {} } }];
+    expect([limit(), limit({ tools: [] }), limit({ tools }), limit({ tools, timeoutMs: 5 })]).toEqual([60_000, 60_000, 180_000, 5]);
+    vi.stubEnv('PROVIDER_TIMEOUT_KILO', '30000');
+    try { expect(limit({ tools })).toBe(30_000); } finally { vi.unstubAllEnvs(); }
+  });
+
   it('honors CompletionOptions.timeoutMs for OpenAI-compatible streams (#530)', async () => {
     const delays: number[] = [];
     const origSetTimeout = global.setTimeout;

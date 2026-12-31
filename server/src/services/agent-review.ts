@@ -57,6 +57,13 @@ export async function reviewResult(result: AgentResult, look: LookFn, signal: Ab
   return { state: 'done', problems, ...(problems.length && line(data.advice) ? { advice: line(data.advice) } : {}) };
 }
 
+/** New words for a scene that came out wrong. The old words when the model gives nothing usable. */
+export async function betterWords(prompt: string, problems: string[], look: LookFn, signal: AbortSignal): Promise<string> {
+  const said = (await look(`This prompt was given to a video model:\n<prompt>\n${prompt}\n</prompt>\nThe clip came out wrong:\n${problems.map(p => `- ${p}`).join('\n')}\nWrite the whole prompt again so this does not happen. Say plainly what is to be seen, never what is not. Keep the people, clothes, place, camera and spoken words. Answer with the new prompt only.`, [], signal).catch(() => ''))
+    .replace(/^[\s"`]+|[\s"`]+$/g, '').replace(/^prompt:\s*/i, '');
+  return said.length >= 20 && said.length <= Math.max(1500, prompt.length * 2) ? said : prompt;
+}
+
 /** Asks this hub, on this PC only. */
 export function localLook(baseUrl: string, apiKey: string): LookFn {
   return async (text, jpegs, signal) => {

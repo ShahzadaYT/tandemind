@@ -13,6 +13,9 @@ export function systemVoices(): SpeechSynthesisVoice[] {
 }
 
 export const chosenVoice = () => { try { return localStorage.getItem(VOICE_KEY) ?? '' } catch { return '' } }
+/** While a Private chat is open its answers are read aloud by a voice of this PC, also when a cloud voice is chosen. */
+let voiceHere = false
+export const keepVoiceHere = (on: boolean) => { voiceHere = on }
 export const canSpeak = () => typeof speechSynthesis !== 'undefined'
 
 /** Markdown as a person would read it out: no code, links, tables, marks or source numbers. */
@@ -119,7 +122,7 @@ export class Speaker {
     while (this.queue.length && !this.stopper.signal.aborted) {
       const text = this.queue.shift()!
       this.onStart?.()
-      try { await (chosenVoice() === CLOUD_VOICE ? playCloud : playSystem)(text, this.stopper.signal) } catch (e) {
+      try { await (chosenVoice() === CLOUD_VOICE && !voiceHere ? playCloud : playSystem)(text, this.stopper.signal) } catch (e) {
         if (!this.stopper.signal.aborted) { this.onError?.(e as Error); this.stop() }
       }
     }

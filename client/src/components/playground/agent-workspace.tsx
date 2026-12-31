@@ -4,6 +4,8 @@ import { SquarePen, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ConfirmButton } from '@/components/confirm-button'
 import { AgentPanel } from '@/components/playground/agent-panel'
+import { SideHandle } from '@/components/side-handle'
+import { useSideWidth } from '@/hooks/use-side-width'
 import { useChatCommands } from '@/lib/chat-commands'
 import { toast } from '@/lib/toast'
 import { deleteAgentThread, getAgentThread, listAgentThreads, type AgentRunSettings } from '@/lib/agent'
@@ -29,6 +31,7 @@ export function AgentWorkspace({
   onRunSettingsChange?: (next: AgentRunSettings) => void
 }) {
   const qc = useQueryClient()
+  const side = useSideWidth('agent.list.width', 224)
   // `open` is what was asked for by a click (or remembered); a conversation that
   // starts inside the panel is only recorded, so the panel is not remounted under it.
   const [open, setOpen] = useState<{ id: string | null; n: number }>(() => ({ id: localStorage.getItem(KEY), n: 0 }))
@@ -60,7 +63,7 @@ export function AgentWorkspace({
   const loading = !!open.id && saved.isLoading
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
-      <nav aria-label="Agent conversations" className="hidden w-56 shrink-0 flex-col gap-2 border-e p-2 md:flex">
+      <nav aria-label="Agent conversations" style={side.style} className="hidden shrink-0 flex-col gap-2 border-e p-2 md:flex">
         <Button size="sm" variant="outline" onClick={() => show(null)}><SquarePen className="size-4" />New task</Button>
         {threads.length === 0 && <p className="px-2 py-1 text-xs text-muted-foreground">No saved conversations yet.</p>}
         <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
@@ -74,6 +77,7 @@ export function AgentWorkspace({
           ))}
         </ul>
       </nav>
+      <SideHandle label="Resize the list of tasks" side={side} />
       <div className="flex min-w-0 flex-1 flex-col">
         {loading
           ? <p className="p-6 text-sm text-muted-foreground" role="status">Opening the conversation…</p>

@@ -23,8 +23,10 @@ const GLOW: Record<State, string> = {
 }
 
 /** Talk with the model hands-free: it listens, answers out loud, then listens again. */
-export function VoiceModeOverlay({ apiKey, searching, engine, send, stop, onClose }: {
+export function VoiceModeOverlay({ apiKey, here, searching, engine, send, stop, onClose }: {
   apiKey?: string
+  /** A Private chat: the voice is written out on this PC only. */
+  here?: boolean
   /** The page is looking the question up on the web right now. */
   searching: boolean
   engine?: { state: { status: string } }
@@ -40,8 +42,8 @@ export function VoiceModeOverlay({ apiKey, searching, engine, send, stop, onClos
   const mic = useRef<{ rec: Recording; end: (why: 'ended' | 'nothing') => void } | null>(null)
   const speaker = useRef<Speaker | null>(null)
   const work = useRef<AbortController | null>(null)
-  const page = useRef({ send, stop, apiKey })
-  useEffect(() => { page.current = { send, stop, apiKey } })
+  const page = useRef({ send, stop, apiKey, here })
+  useEffect(() => { page.current = { send, stop, apiKey, here } })
 
   /** One conversation: turn after turn until it is paused or closed. */
   const run = async () => {
@@ -60,7 +62,7 @@ export function VoiceModeOverlay({ apiKey, searching, engine, send, stop, onClos
         mic.current = null
         if (off() || why === 'nothing') { rec.cancel(); if (!off()) setState('idle'); return }
         setState('transcribing')
-        const text = await transcribe(await rec.stop(), speechModel(), page.current.apiKey, job.signal)
+        const text = await transcribe(await rec.stop(), speechModel(page.current.here), page.current.apiKey, job.signal)
         if (off()) return
         if (!text) continue
         setHeard(text)

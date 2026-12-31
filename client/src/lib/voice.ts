@@ -11,7 +11,7 @@ export interface VoiceStatus {
   localOnly: boolean
 }
 
-export const canTranscribe = (s: VoiceStatus | undefined) => !!s && (s.localWhisper.installed || (s.cloudSttAvailable && !s.localOnly))
+export const canTranscribe = (s: VoiceStatus | undefined, here = false) => !!s && (s.localWhisper.installed || (s.cloudSttAvailable && !s.localOnly && !here))
 
 export const SILENCE_MS = 1500
 /** Nothing said at all for this long: stop listening. */

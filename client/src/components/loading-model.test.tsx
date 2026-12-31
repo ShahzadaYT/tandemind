@@ -8,6 +8,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cardTime } from '@/lib/card-time'
 import { LoadingModel } from './loading-model'
+import { EngineChip } from './shell/engine-chip'
 import { MemoryPanel } from './memory-panel'
 import { AgentPanel } from './playground/agent-panel'
 import { ProjectsTab } from './projects-tab'
@@ -33,9 +34,25 @@ const press = async (name: string) => {
   await wait()
 }
 
-it('says who has the card and lets the person go first', async () => {
-  await show(<LoadingModel />, () => ({ state: { status: 'idle', card: { by: 'ComfyUI', since: Date.now() - 60_000, usualSec: 300, waiting: 1 } } }))
-  expect(box.textContent).toContain('Waiting for ComfyUI to finish')
+it('says who has the card for a moment, then leaves it to the sidebar', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    api.mockResolvedValue({ state: { status: 'idle', card: { by: 'ComfyUI', since: 1, waiting: 1 } } })
+    await act(async () => { root.render(<MemoryRouter><QueryClientProvider client={new QueryClient()}><LoadingModel /></QueryClientProvider></MemoryRouter>) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(box.textContent).toContain('Waiting for ComfyUI to finish')
+    await act(async () => { await vi.advanceTimersByTimeAsync(6000) })
+    expect(box.textContent).toBe('')
+  } finally { vi.useRealTimers() }
+})
+
+it('lets the person go first from the sidebar, only while something waits', async () => {
+  const card = { by: 'ComfyUI', since: Date.now() - 60_000, usualSec: 300, waiting: 0 }
+  await show(<EngineChip />, () => ({ state: { status: 'idle', card } }))
+  expect(box.textContent).toContain('ComfyUI has the card')
+  expect(box.querySelector('button')).toBeNull()
+  act(() => root.unmount()); root = createRoot(box)
+  await show(<EngineChip />, () => ({ state: { status: 'idle', card: { ...card, waiting: 1 } } }))
   await press('Use it now')
   expect(api).toHaveBeenCalledWith('/api/engine/card', { method: 'POST', body: '{"now":true}' })
 })

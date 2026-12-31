@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
@@ -35,6 +36,7 @@ recipesRouter.get('/', (_req, res) => { res.json(loadRecipes().map(withParams));
 recipesRouter.post('/', (req, res) => {
   const p = bodySchema.safeParse(req.body ?? {});
   if (!p.success) return bad(res, 400, 'Name, task and working folder are needed');
+  if (!fs.statSync(p.data.folder, { throwIfNoEntry: false })?.isDirectory()) return bad(res, 400, `The working folder does not exist: ${p.data.folder}`);
   const list = loadRecipes();
   if (list.length >= MAX_RECIPES) return bad(res, 400, `At most ${MAX_RECIPES} recipes`);
   const r = toRecipe(newRecipeId(), p.data);

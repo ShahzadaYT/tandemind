@@ -141,3 +141,12 @@ export function normalizeOutboundContent<T>(payload: T): T {
   }
   return payload;
 }
+
+/** For models that take one system message and only as the first one (Qwen): every system message joined into it. */
+export function oneSystemFirst<M extends { role: string; content: unknown }>(messages: M[]): M[] {
+  const systems = messages.filter(m => m.role === 'system');
+  if (!systems.length || (systems.length === 1 && messages[0]?.role === 'system')) return messages;
+  const text = systems.map(m => contentToString(m.content as never)).filter(Boolean).join('\n\n');
+  const rest = messages.filter(m => m.role !== 'system');
+  return text ? [{ ...systems[0]!, content: text }, ...rest] : rest;
+}

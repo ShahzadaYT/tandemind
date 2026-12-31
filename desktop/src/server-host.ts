@@ -35,6 +35,7 @@ import { NodeScheduler } from '../../server/src/lib/scheduler.js';
 
 export { getDb, getUnifiedApiKey, isAutoUpdateCheckEnabled, endDesktopSessions };
 export { onApprovalNeeded } from '../../server/src/services/agent.js';
+export { isTeamRun, onTeamNews } from '../../server/src/services/schedules.js';
 
 // Desktop updater → a full dump before an update installs, listed on the
 // Backups page as "Pre-update". Returns the file it wrote.

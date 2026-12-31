@@ -106,7 +106,11 @@ describe('/api/recipes', () => {
   });
 
   it('a missing working folder is a clear error, not a started run', async () => {
-    const c = await create({ prompt: 'plain', folder: path.join(tmp, 'gone') });
+    const gone = path.join(tmp, 'gone');
+    expect((await create({ prompt: 'plain', folder: gone })).status).toBe(400);
+    fs.mkdirSync(gone);
+    const c = await create({ prompt: 'plain', folder: gone });
+    fs.rmdirSync(gone);
     const r = await request(app, 'POST', `/api/recipes/${c.body.id}/run`, { token, body: {} });
     expect(r.status).toBe(400);
     expect(r.body.error.message).toMatch(/does not exist/);

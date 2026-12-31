@@ -53,20 +53,24 @@ export const HUB_MODES: HubModeInfo[] = [
   },
 ]
 
+/** The route Auto has when nothing was picked, from the two settings of the whole app. */
+export const appHubMode = (pref?: string, defaultMode?: string): string =>
+  pref === 'local-only' ? 'private' : defaultMode || (pref === 'cloud-first' ? 'cloud' : '')
+
+/** The route the Agent was last set to. null: nothing was picked, so it follows the app. */
 export const HUB_MODE_STORAGE_KEY = 'hub_mode'
 
-export function readHubMode(): string {
+export function readHubMode(): string | null {
   try {
-    const v = localStorage.getItem(HUB_MODE_STORAGE_KEY) ?? ''
-    return HUB_MODES.some(m => m.id === v) ? v : ''
+    const v = localStorage.getItem(HUB_MODE_STORAGE_KEY)
+    return v === 'smart' ? '' : HUB_MODES.some(m => m.id === v) ? v : null
   } catch {
-    return ''
+    return null
   }
 }
 
 export function writeHubMode(id: string): void {
   try {
-    if (id) localStorage.setItem(HUB_MODE_STORAGE_KEY, id)
-    else localStorage.removeItem(HUB_MODE_STORAGE_KEY)
+    localStorage.setItem(HUB_MODE_STORAGE_KEY, id || 'smart')
   } catch { /* storage unavailable: the choice just won't persist */ }
 }

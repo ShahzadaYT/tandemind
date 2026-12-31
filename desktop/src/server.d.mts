@@ -20,6 +20,8 @@ export function startServer(opts: StartOptions): Promise<ServerHandle>;
 export function ensureSessionToken(): string;
 export function endDesktopSessions(): void;
 export function onApprovalNeeded(fn: (run: { id: string; task: string }) => void): () => void;
+export function isTeamRun(runId: string): boolean;
+export function onTeamNews(fn: (news: { title: string; body: string }) => void): () => void;
 export function getDb(): Database.Database;
 export function getUnifiedApiKey(): string;
 export function isAutoUpdateCheckEnabled(): boolean;

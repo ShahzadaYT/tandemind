@@ -1,9 +1,8 @@
-import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Bot, KeyRound, MessageSquare, Plug, type LucideIcon } from 'lucide-react'
 import { apiFetch } from '@/lib/api'
-import { readHubMode, writeHubMode } from '@/lib/hub-modes'
+import { appHubMode } from '@/lib/hub-modes'
 import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/page-header'
@@ -50,14 +49,15 @@ const HW_TIERS = [
 // Home. A PC with no engine or no model gets the three set-up steps; after that it is
 // the status screen: what is running, where answers come from, and a button that proves it works.
 export default function HomePage() {
-  const [hubMode, setHubMode] = useState(readHubMode)
+  const qc = useQueryClient()
   const setup = useQuery({
     queryKey: ['setup'],
     queryFn: () => apiFetch<{ gpu?: { name: string; totalMiB: number; freeMiB: number } | null; engine: { path: string | null }; models: { installed: unknown[]; downloads: Record<string, { status: string }> } }>('/api/setup'),
     refetchInterval: q => (q.state.data && Object.values(q.state.data.models.downloads).some(d => d.status === 'downloading') ? 1000 : 10_000),
   })
   // Free cloud models or a provider key are enough to start: no download is forced on anyone.
-  const cloud = useQuery({ queryKey: ['local-status'], queryFn: () => apiFetch<{ cloudKeys?: number }>('/api/local/status') })
+  const cloud = useQuery({ queryKey: ['local-status'], queryFn: () => apiFetch<{ cloudKeys?: number; routePref?: string; defaultMode?: string }>('/api/local/status') })
+  const hubMode = appHubMode(cloud.data?.routePref, cloud.data?.defaultMode)
   const d = setup.data
   if (setup.isPending) return <div className="h-40 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" aria-label="Loading" />
   if (!d) {
@@ -70,10 +70,15 @@ export default function HomePage() {
   }
   if ((!d.engine.path || d.models.installed.length === 0) && !(cloud.data?.cloudKeys ?? 0)) return <div className="space-y-6"><div className="max-w-3xl empty:hidden"><GetAModel /></div><SetupPage /></div>
   const recommendedTier = !d.gpu || d.gpu.totalMiB < 6144 ? 'light' : d.gpu.totalMiB < 12288 ? 'mid' : 'beefy'
-  const pickTier = (t: (typeof HW_TIERS)[number]) => {
-    setHubMode(t.mode)
-    writeHubMode(t.mode)
-    toast.success(`Switched default routing to ${t.label} (${t.sub})`)
+  const pickTier = async (t: (typeof HW_TIERS)[number]) => {
+    if (cloud.data?.routePref === 'local-only') { toast.info('Private is on for the whole app. Change it under Models, How answers are made.'); return }
+    const put = (path: string, body: object) => apiFetch(path, { method: 'PUT', body: JSON.stringify(body) })
+    try {
+      await put('/api/local/route-pref', { pref: t.mode === 'cloud' ? 'cloud-first' : 'local-first' })
+      await put('/api/local/default-mode', { mode: t.mode === 'cloud' ? '' : t.mode })
+      toast.success(`Switched default routing to ${t.label} (${t.sub})`)
+    } catch (e) { toast.error(message(e)) }
+    void qc.invalidateQueries({ queryKey: ['local-status'] })
   }
   return (
     <div className="mx-auto w-full max-w-4xl">
@@ -95,7 +100,7 @@ export default function HomePage() {
                 key={t.id}
                 type="button"
                 aria-pressed={active}
-                onClick={() => pickTier(t)}
+                onClick={() => void pickTier(t)}
                 className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left transition-colors ${active ? 'border-primary bg-primary/5 font-medium' : 'hover:bg-muted/60'}`}
               >
                 <span>

@@ -14,10 +14,11 @@ export function useVoiceStatus() {
   })
 }
 
-export const speechModel = () => { try { return localStorage.getItem(DICTATION_MODEL_STORAGE_KEY) || 'auto' } catch { return 'auto' } }
+/** here: a Private chat, so the voice is written out on this PC or not at all. */
+export const speechModel = (here = false) => { if (here) return 'local-whisper'; try { return localStorage.getItem(DICTATION_MODEL_STORAGE_KEY) || 'auto' } catch { return 'auto' } }
 
 /** The two microphone buttons of the composer: speak to type, or speak to search. */
-export function useDictation({ apiKey, onText, onSetup }: { apiKey?: string; onText: (text: string, use: SpeechUse) => void; onSetup: () => void }) {
+export function useDictation({ apiKey, here = false, onText, onSetup }: { apiKey?: string; here?: boolean; onText: (text: string, use: SpeechUse) => void; onSetup: () => void }) {
   const status = useVoiceStatus()
   const [phase, setPhase] = useState<'idle' | 'recording' | 'transcribing'>('idle')
   const [kind, setKind] = useState<SpeechUse>('dictate')
@@ -40,7 +41,7 @@ export function useDictation({ apiKey, onText, onSetup }: { apiKey?: string; onT
     setPhase('transcribing')
     const controller = job.current = new AbortController()
     try {
-      const text = await transcribe(await rec.stop(), speechModel(), apiKey, controller.signal)
+      const text = await transcribe(await rec.stop(), speechModel(here), apiKey, controller.signal)
       if (controller.signal.aborted) return
       if (text) latest.current(text, use)
       else toast.info('I did not hear any words. Try again a little closer to the microphone.')
@@ -55,7 +56,7 @@ export function useDictation({ apiKey, onText, onSetup }: { apiKey?: string; onT
     starting.current = true
     try {
       const s = status.data ?? (await status.refetch()).data
-      if (!canTranscribe(s)) { onSetup(); return }
+      if (!canTranscribe(s, here)) { onSetup(); return }
       // Voice search ends by itself after a pause; dictation goes on until you press again, so you can think.
       const rec = await startRecording(use === 'search' ? why => { if (why === 'nothing') { cancel(); toast.info('I did not hear anything.') } else void finish(use) } : undefined)
       if (gone.current) { rec.cancel(); return }

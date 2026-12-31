@@ -93,6 +93,51 @@ describe('a render borrows the card', () => {
     expect(Date.now() - t0).toBeLessThan(500);
   });
 
+  it('a cloud model picked by name does not wait for the card, a private message still does', async () => {
+    setSetting('hub_route_pref', 'cloud-first');
+    await lendCard(getDb(), 60);
+    const t0 = Date.now();
+    expect(await useLocalModel(getDb(), request(say('Hello')), '@cf/qwen/some-model')).toBe('@cf/qwen/some-model');
+    expect(Date.now() - t0).toBeLessThan(500);
+    setSetting('hub_route_pref', 'local-only');
+    await expect(useLocalModel(getDb(), request(say('Hello')), '@cf/qwen/some-model')).rejects.toThrow(/Local only is on/);
+    expect(Date.now() - t0).toBeLessThan(1000);
+    await lendCard(getDb(), 0);
+  });
+
+  it('a chat set to the cloud neither starts nor waits for the model on this PC, also when the app is on Automatic', async () => {
+    await ready('Alpha-Chat');
+    setSetting('hub_route_pref', 'local-first');
+    await lendCard(getDb(), 60);
+    const t0 = Date.now();
+    const lent = request(say('Hello'), { 'x-hub-mode': 'cloud' });
+    await useLocalModel(getDb(), lent, 'auto');
+    expect((lent as any).hubNote).toBeUndefined();
+    await lendCard(getDb(), 0);
+    await useLocalModel(getDb(), request(say('Hello'), { 'x-hub-mode': 'cloud' }), 'auto');
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(engineState()).toMatchObject({ status: 'idle', busy: 0 });
+  });
+
+  it('a chat on Automatic starts the model on this PC, also when the app is on the cloud, and keeps private words here', async () => {
+    await ready('Alpha-Chat');
+    await lendCard(getDb(), 60); await lendCard(getDb(), 0);
+    setSetting('hub_route_pref', 'cloud-first');
+    const secret = request(say('Keep this private: my diary'), { 'x-hub-mode': 'smart' });
+    await useLocalModel(getDb(), secret, 'auto'); secret.emit('close');
+    expect((secret as any).req.headers['x-hub-mode']).toBe('private');
+    await lendCard(getDb(), 60); await lendCard(getDb(), 0);
+    expect(engineState().status).toBe('idle');
+    const smart = request(say('Hello'), { 'x-hub-mode': 'smart' });
+    await useLocalModel(getDb(), smart, 'auto'); smart.emit('close');
+    expect((smart as any).req.headers['x-hub-mode']).toBe('escalate');
+    expect(engineState().status).toBe('ready');
+    setSetting('hub_route_pref', 'local-first');
+    const plain = request(say('Hello'), { 'x-hub-mode': 'smart' });
+    await useLocalModel(getDb(), plain, 'auto'); plain.emit('close');
+    expect((plain as any).req.headers['x-hub-mode']).toBeUndefined();
+  });
+
   it('lets a running answer finish first', async () => {
     await ready('Alpha-Chat');
     const res = request(say('Hello'));

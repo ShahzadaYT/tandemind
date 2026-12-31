@@ -811,13 +811,18 @@ const TOOLS: Record<string, McpTool> = {
       const folder = typeof args.folder === 'string' ? args.folder.trim() : '';
       if (!task || !folder) throw new Error('task and folder are required');
       const cloudHelp = args.cloud_help === 'ask' || args.cloud_help === 'auto' || args.cloud_help === 'off' ? args.cloud_help : undefined;
+      const followUp = typeof args.follow_up === 'string' ? args.follow_up.trim() : '';
+      const model = typeof args.model === 'string' ? args.model : undefined;
+      // On "Cloud only" a job stays in the cloud and asks before it sends files, like one started on the Agent page.
+      const cloudOnly = routePref() === 'cloud-first' && ['', 'cloud'].includes(getSetting('hub_default_mode') ?? '') && (!model || model === 'auto');
+      const mode = typeof args.mode === 'string' ? args.mode : (followUp && getRun(followUp)?.mode) || (cloudOnly ? 'cloud' : undefined);
       const run = launchRun(req.socket.localPort!, {
         task,
         folder,
-        ...(typeof args.mode === 'string' ? { mode: args.mode } : {}),
-        ...(typeof args.model === 'string' ? { model: args.model } : {}),
+        ...(mode ? { mode } : {}),
+        ...(model ? { model } : {}),
         ...(typeof args.max_steps === 'number' ? { maxSteps: Math.min(200, Math.max(1, Math.floor(args.max_steps))) } : {}),
-        ...(typeof args.follow_up === 'string' && args.follow_up.trim() ? { followUp: args.follow_up.trim() } : {}),
+        ...(followUp ? { followUp } : {}),
         ...(cloudHelp ? { cloudHelp } : {}),
         allowWeb: args.allow_web !== false,
       }, { save: true });
@@ -882,6 +887,9 @@ const TOOLS: Record<string, McpTool> = {
         changed: run.changed ?? [],
         waiting_for_approval: run.status === 'waiting',
         final_answer: finalStep?.text ?? null,
+        // Why it stopped, and which model did the last step.
+        error: ['error', 'stopped', 'limit'].includes(run.status) ? [...run.steps].reverse().find(s => s.kind === 'error')?.text ?? null : null,
+        model: run.answeredBy ?? null,
         recent_steps: run.steps.slice(-5).map(s => ({ id: s.id, kind: s.kind, tool: s.tool, status: s.status })),
       };
     },

@@ -373,6 +373,15 @@ describe('playground conversations', () => {
     });
   });
 
+  it('keeps the route of a chat, and choosing another one leaves its place in the list', async () => {
+    const made = await request(app, 'POST', '/api/conversations', { token: dashToken, body: { title: 'A', messages: [USER_TURN], hubMode: 'cloud' } });
+    expect(made.body.hubMode).toBe('cloud');
+    getDb().prepare('UPDATE playground_conversations SET updated_at_ms = 5 WHERE id = ?').run(made.body.id);
+    const put = await request(app, 'PUT', `/api/conversations/${made.body.id}`, { token: dashToken, body: { hubMode: 'private', model: 'auto' } });
+    expect(put.body).toMatchObject({ hubMode: 'private', updatedAt: 5 });
+    expect((await request(app, 'PUT', `/api/conversations/${made.body.id}`, { token: dashToken, body: { messages: [USER_TURN] } })).body).toMatchObject({ hubMode: 'private', title: 'A' });
+  });
+
   it('keeps the files of a message, and the list says which kinds a chat holds', async () => {
     const files = [{ id: 'f1', kind: 'document', filename: 'note.txt', sizeBytes: 12, estimatedTokens: 3, text: 'plum' }, { id: 'f2', kind: 'video', filename: 'a.mp4', durationSec: 8, frameTimes: [0, 4], imageCount: 2 }];
     const created = await create({ messages: [{ ...USER_TURN, files, images: [PNG_URI] }, ASSISTANT_TURN] });

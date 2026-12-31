@@ -28,6 +28,10 @@ interface SendOptions {
 
 const SPOKEN = 'This answer is read aloud to someone who is talking with you. Answer in one to four short, natural sentences. No lists, tables, code or links unless they ask for them.'
 
+/** An answer being written. It goes on when another chat or page is opened, so a chat with the cloud can run next to one with this PC. */
+interface Live { controller: AbortController; id: number | null; messages: ChatMessage[]; phase: 'searching' | 'answering'; view: ((l: Live) => void) | null }
+const running = new Set<Live>()
+
 /** One conversation: its messages, sending, stopping, and saving it on the server. */
 export function useChat({ models, systemPrompt, setSystemPrompt, sampling }: {
   models: ChatModels
@@ -48,12 +52,16 @@ export function useChat({ models, systemPrompt, setSystemPrompt, sampling }: {
   const titleRef = useRef('')
   // One create per chat, so two quick saves cannot make two rows.
   const createRef = useRef<Promise<number | null> | null>(null)
-  const abortRef = useRef<AbortController | null>(null)
+  /** The answer being written in the chat on screen. */
+  const liveRef = useRef<Live | null>(null)
   const openRef = useRef(0)
   const messagesRef = useRef<ChatMessage[]>([])
   const show = (msgs: ChatMessage[]) => { messagesRef.current = msgs; setMessages(msgs) }
 
-  useEffect(() => () => abortRef.current?.abort(), [])
+  const watch = (l: Live) => { liveRef.current = l; l.view = x => { show(x.messages); setPhase(x.phase) }; l.view(l) }
+  /** Leaves the answer to itself: it is saved to its own chat when it is done. */
+  const leave = () => { if (liveRef.current) liveRef.current.view = null; liveRef.current = null; openRef.current++; setPhase('idle') }
+  useEffect(() => () => { if (liveRef.current) liveRef.current.view = null }, [])
 
   const refresh = () => { void queryClient.invalidateQueries({ queryKey: ['playground-conversations'] }) }
   const adopt = (id: number, title: string) => {
@@ -64,7 +72,10 @@ export function useChat({ models, systemPrompt, setSystemPrompt, sampling }: {
   }
   // The answer stays on screen, but a failed save must not be silent.
   const saveFailed = (err: unknown) => { console.error('[chat] could not save the conversation', err); toast.error(t('playground.saveFailed')) }
-  const patch = (msgs: ChatMessage[]) => ({ messages: toStoredMessages(msgs), model: models.selected, systemPrompt: systemPrompt.trim() || null })
+  // How the chat is set now, not how it was when its last question was sent.
+  const setup = useRef<{ model: string; systemPrompt: string | null; hubMode: string | null }>({ model: 'auto', systemPrompt: null, hubMode: null })
+  useEffect(() => { setup.current = { model: models.selected, systemPrompt: systemPrompt.trim() || null, hubMode: models.route } })
+  const patch = (msgs: ChatMessage[]) => ({ messages: toStoredMessages(msgs), ...setup.current })
 
   /** The row to save into, made with the first message. Null when that failed. */
   const rowFor = (msgs: ChatMessage[]): Promise<number | null> => {
@@ -88,44 +99,48 @@ export function useChat({ models, systemPrompt, setSystemPrompt, sampling }: {
     return createRef.current
   }
 
-  /** Saves the whole chat. `target` is the row a send was bound to when it started. */
-  const persist = async (msgs: ChatMessage[], target?: Promise<number | null>) => {
+  /** Saves the chat. `target` is the row a send was bound to when it started; `open`: that chat is the one on screen, so its settings and name are known too. */
+  const persist = async (msgs: ChatMessage[], target?: Promise<number | null>, open = true) => {
     const title = titleRef.current
+    const now = patch(msgs)
     const id = await (target ?? rowFor(msgs))
     if (id === null) return
     try {
-      const mine = idRef.current === id ? titleRef.current : title
-      const saved = await updateConversation(id, { title: mine || autoTitle(msgs), ...patch(msgs) })
+      const name = idRef.current === id ? titleRef.current : title
+      const saved = await updateConversation(id, open ? { title: name || autoTitle(msgs), ...now } : { messages: now.messages })
       rememberStoredImages(msgs, saved.messages ?? [])
       if (idRef.current === id) titleRef.current = saved.title
       refresh()
     } catch (err) { saveFailed(err) }
   }
 
-  const drop = () => { abortRef.current?.abort(); abortRef.current = null; openRef.current++; setPhase('idle') }
   const finished = (msgs: ChatMessage[]) => msgs.map(m => (m.streaming ? { ...m, streaming: undefined } : m))
-  /** Leaving a chat while it is being answered keeps the part that had arrived. */
-  const bank = () => { if (abortRef.current && messagesRef.current.length > 0) void persist(finished(messagesRef.current)) }
+  /** Leaving a chat while it is being answered saves the part that had arrived, in case the app is closed before the rest is there. */
+  const bank = () => { if (liveRef.current && messagesRef.current.length > 0) void persist(finished(messagesRef.current)) }
 
   const reset = () => {
-    drop()
+    leave()
     idRef.current = null
     titleRef.current = ''
     createRef.current = null
     setConversationId(null)
     writeActiveConversationId(null)
+    models.setRoute(null)
     show([])
   }
   const load = async (id: number) => {
-    drop()
+    leave()
     const turn = openRef.current
+    const still = [...running].find(l => l.id === id)
     const c = await getConversation(id)
     if (turn !== openRef.current) return // something else was opened meanwhile
     createRef.current = null
-    show(c.messages ?? [])
+    show(still ? finished(still.messages) : c.messages ?? [])
     models.pick(c.model ?? 'auto')
+    models.setRoute(c.hubMode ?? null)
     setSystemPrompt(c.systemPrompt ?? '')
     adopt(c.id, c.title)
+    if (still && running.has(still)) watch(still)
   }
 
   // Reopen what was on screen before a reload; a chat deleted elsewhere becomes a new one.
@@ -139,7 +154,7 @@ export function useChat({ models, systemPrompt, setSystemPrompt, sampling }: {
   /** Sends one message and hands back the finished answer, or null when there is none. */
   const send = async (text: string, { files = [], search = false, spoken = false, onText }: SendOptions = {}): Promise<string | null> => {
     text = text.trim()
-    if ((!text && files.length === 0) || abortRef.current) return null
+    if ((!text && files.length === 0) || liveRef.current) return null
     const images = files.flatMap(imageRefs)
     const keep = /^(?:please\s+)?remember(?:\s+that|:)\s+(.{4,600})$/is.exec(text)?.[1]
     if (keep) apiFetch('/api/memory', { method: 'POST', body: JSON.stringify({ text: keep }) }).then(() => toast.success('Saved. See Agent, Memory to change it.'), err => toast.info((err as Error).message))
@@ -148,14 +163,16 @@ export function useChat({ models, systemPrompt, setSystemPrompt, sampling }: {
       ...(images.length ? { images } : {}),
       ...(files.length ? { files: files.map(toMessageFile) } : {}),
     }]
-    show(asked)
-    setPhase('answering')
     // The row is made now, next to the answer, and every save below goes to it even if another chat is opened.
     const target = rowFor(asked)
     const controller = new AbortController()
-    abortRef.current = controller
-    const mine = () => abortRef.current === controller
-    const end = async (msgs: ChatMessage[]) => { if (mine()) show(msgs); await persist(msgs, target) }
+    const live: Live = { controller, id: idRef.current, messages: asked, phase: 'answering', view: null }
+    running.add(live)
+    void target.then(id => { live.id = id })
+    watch(live)
+    const onScreen = () => liveRef.current === live
+    const draw = (msgs: ChatMessage[], phase = live.phase) => { live.messages = msgs; live.phase = phase; live.view?.(live) }
+    const end = async (msgs: ChatMessage[]) => { draw(msgs); await persist(msgs, target, onScreen()) }
     const fail = (content: string, extra: Partial<ChatMessage> = {}) => end([...asked, { role: 'assistant', isError: true, content, ...extra }])
 
     try {
@@ -164,17 +181,18 @@ export function useChat({ models, systemPrompt, setSystemPrompt, sampling }: {
 
       let web: { context: string; meta: WebSearchMeta } | null = null
       if (search && text) {
-        setPhase('searching')
+        draw(asked, 'searching')
         try { web = await searchWeb(text, headers, controller.signal) } catch (err) {
           if (controller.signal.aborted) throw err
           toast.error(t('search.playgroundFailed', { reason: err instanceof Error ? err.message : String(err) }))
         }
-        setPhase('answering')
+        draw(asked, 'answering')
       }
 
       // A model picked by name is the answer to "who answers": routing only applies to Auto.
-      const routing = models.selected === 'auto' ? models.hubMode : 'off'
-      if (routing) headers['x-hub-mode'] = routing
+      // Nothing picked for this chat, or Private for the whole app: the server knows how the app is set.
+      if (models.selected !== 'auto') headers['x-hub-mode'] = 'off'
+      else if (models.route !== null && !models.locked) headers['x-hub-mode'] = models.route || 'smart'
       const history = await Promise.all(requestHistory(asked).map(async m => ({
         role: m.role, content: toMessageContent(requestText(m), await resolveImagesForRequest(m.images)),
       })))
@@ -218,7 +236,7 @@ export function useChat({ models, systemPrompt, setSystemPrompt, sampling }: {
         ...(web ? { webSearch: web.meta } : {}),
       }
 
-      if (res.body && models.selected === 'fusion') return await readFusion(res.body, asked, start, end, mine, onText)
+      if (res.body && models.selected === 'fusion') return await readFusion(res.body, asked, start, end, draw, onText)
 
       if (!res.body || !(res.headers.get('Content-Type') ?? '').includes('text/event-stream')) {
         const data = await res.json()
@@ -231,32 +249,34 @@ export function useChat({ models, systemPrompt, setSystemPrompt, sampling }: {
       let content = ''
       let reasoning = ''
       let failure: string | null = null
-      const draw = (streaming: boolean): ChatMessage[] => {
+      const grow = (streaming: boolean): ChatMessage[] => {
         const next = [...asked]
         // An answer that broke halfway keeps what it managed to say.
         if (content || reasoning || failure === null) next.push({ role: 'assistant', content, ...(reasoning ? { reasoning } : {}), ...(streaming ? { streaming: true } : {}), meta: { ...meta, latency: Date.now() - start } })
         if (failure !== null) next.push({ role: 'assistant', isError: true, content: failure })
-        if (mine()) show(next)
+        draw(next)
         return next
       }
       await readChatStream(res.body, {
-        onDelta: d => { content += d; draw(true); onText?.(content) },
-        onReasoning: d => { reasoning += d; draw(true) },
-        onError: m => { failure = m; draw(true) },
+        onDelta: d => { content += d; grow(true); onText?.(content) },
+        onReasoning: d => { reasoning += d; grow(true) },
+        onError: m => { failure = m; grow(true) },
       })
-      await end(draw(false))
+      await end(grow(false))
       return failure === null ? content : null
     } catch (err) {
       if (controller.signal.aborted) return null // stopped or left on purpose
       await fail(err instanceof Error ? err.message : String(err))
       return null
     } finally {
-      if (mine()) { abortRef.current = null; setPhase('idle') }
+      running.delete(live)
+      if (live.view) live.view = null
+      if (onScreen()) { liveRef.current = null; setPhase('idle') }
     }
   }
 
   // The multi-model answer: panel answers and the judge arrive first, then the final text.
-  const readFusion = async (stream: ReadableStream<Uint8Array>, asked: ChatMessage[], start: number, end: (m: ChatMessage[]) => Promise<void>, mine: () => boolean, onText?: (t: string) => void) => {
+  const readFusion = async (stream: ReadableStream<Uint8Array>, asked: ChatMessage[], start: number, end: (m: ChatMessage[]) => Promise<void>, draw: (m: ChatMessage[]) => void, onText?: (t: string) => void) => {
     const reader = stream.getReader()
     const dec = new TextDecoder()
     let buf = ''
@@ -264,12 +284,12 @@ export function useChat({ models, systemPrompt, setSystemPrompt, sampling }: {
     let failure: string | null = null
     let judge: { platform: string; model: string } | null = null
     const panel: FusionPanelEntry[] = []
-    const draw = (streaming: boolean) => {
+    const grow = (streaming: boolean) => {
       const next = [...asked, ...fusionReply(content, { latency: Date.now() - start, fusionPanel: [...panel], fusionJudge: judge, fusionStreaming: streaming }, failure)]
-      if (mine()) show(next)
+      draw(next)
       return next
     }
-    draw(true)
+    grow(true)
     for (;;) {
       const { done, value } = await reader.read()
       if (done) break
@@ -285,10 +305,10 @@ export function useChat({ models, systemPrompt, setSystemPrompt, sampling }: {
         else if (obj._fusion?.event === 'judge') judge = { platform: obj._fusion.platform, model: obj._fusion.model }
         else if (obj.error) failure = String(obj.error.message ?? t('common.unknownError'))
         else if (obj.choices?.[0]?.delta?.content) { content += obj.choices[0].delta.content; onText?.(content) }
-        draw(true)
+        grow(true)
       }
     }
-    await end(draw(false))
+    await end(grow(false))
     return failure === null ? content : null
   }
 
@@ -296,8 +316,10 @@ export function useChat({ models, systemPrompt, setSystemPrompt, sampling }: {
     messages, phase, conversationId, send, apiKey: keyData?.apiKey, refresh,
     /** Stops the answer and keeps what is there. */
     stop: () => {
-      if (!abortRef.current) return
-      drop()
+      const l = liveRef.current
+      if (!l) return
+      leave()
+      l.controller.abort()
       const kept = finished(messagesRef.current)
       show(kept)
       void persist(kept)
@@ -309,6 +331,11 @@ export function useChat({ models, systemPrompt, setSystemPrompt, sampling }: {
       load(id).catch(err => { console.error('[chat] could not open the conversation', err); toast.error(t('playgroundSessions.loadFailed')); refresh() })
     },
     renamed: (id: number, title: string) => { if (idRef.current === id) titleRef.current = title },
-    deleted: (id: number) => { if (idRef.current === id) reset() },
+    /** Another route for this chat, kept at once and not only with the next question. */
+    setRoute: (route: string) => {
+      models.setMode(route)
+      if (idRef.current !== null && !(models.locked && route !== 'private')) updateConversation(idRef.current, { hubMode: route, model: 'auto' }).catch(saveFailed)
+    },
+    deleted: (id: number) => { for (const l of running) if (l.id === id) l.controller.abort(); if (idRef.current === id) reset() },
   }
 }

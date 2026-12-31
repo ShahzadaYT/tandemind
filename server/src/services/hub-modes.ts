@@ -82,10 +82,22 @@ export function mayLeaveSlowLocal(db: Db, requested: string | undefined, modelId
 const NEVER_REVIEWER = new Set(['aihorde']);
 
 /** Usable cloud models, best-ranked first: the reviewer choices. */
+/**
+ * How each cloud model did in the last two days: 1 it mostly answers, -1 it mostly does not; one without a record is 0.
+ * A free model can be listed, healthy and high in the ranking and still never answer a job. A stopped request counts
+ * against it only after a long wait: a person pressing Stop says nothing about the model.
+ */
+export function answerRecord(db: Db): Map<string, number> {
+  const rows = db.prepare(`SELECT model_id, SUM(status = 'success') AS good, SUM(status = 'error' OR (status = 'canceled' AND latency_ms >= 30000)) AS bad
+    FROM requests WHERE created_at > datetime('now', '-2 days') GROUP BY model_id`).all() as { model_id: string; good: number; bad: number }[];
+  return new Map(rows.filter(r => r.good + r.bad > 0).map(r => [r.model_id, r.good >= r.bad ? 1 : -1]));
+}
+
 export function reviewCandidates(db: Db, needTools = false): { id: string; platform: string }[] {
+  const record = answerRecord(db);
   return chainRows(db)
     .filter(r => !isLocalRow(r) && r.usable && !NEVER_REVIEWER.has(r.platform) && (!needTools || r.tools))
-    .sort((a, b) => a.rank - b.rank)
+    .sort((a, b) => (record.get(b.model_id) ?? 0) - (record.get(a.model_id) ?? 0) || a.rank - b.rank)
     .map(r => ({ id: r.model_id, platform: r.platform }));
 }
 
@@ -293,17 +305,24 @@ const CLOUD_TRIES = 4;
  * Cloud calls through this gateway's own router, pinned to one model at a time, best first.
  * `port` is the port this request arrived on: the desktop app does not listen on the configured default.
  */
-export function cloudViaGateway(models: string[], sampling: CompletionOptions, port: number, localModels: ReadonlySet<string> = new Set()): HubDeps['cloud'] {
+/** Models that let a request run into the time limit, and until when they are asked last: a job of 50 steps must not wait for them 50 times. */
+const tooSlow = new Map<string, number>();
+const SLOW_MS = 10 * 60_000;
+
+export function cloudViaGateway(models: string[], sampling: CompletionOptions, port: number, localModels: ReadonlySet<string> = new Set(), record?: ReadonlyMap<string, number>): HubDeps['cloud'] {
   return async (messages, o) => {
     // An answer is worth trying every model for: free ones are rate-limited in bunches, and
     // stopping after a few fails while others work. A review is optional, so it stays short.
-    const deadline = Date.now() + (o?.answer ? 180_000 : 120_000);
-    const patience = sampling.tools ? 120_000 : 60_000;
+    const deadline = Date.now() + (o?.answer ? (sampling.tools ? 300_000 : 180_000) : 120_000);
+    // A step that writes a whole file takes minutes, but only a model that has answered before gets that long.
+    const patience = (model: string) => (sampling.tools && (!record || record.get(model) === 1) ? 185_000 : 60_000);
     let cutOff: { text: string; response: ChatCompletionResponse } | null = null;
-    for (const model of o?.answer ? models : models.slice(0, CLOUD_TRIES)) {
+    const isSlow = (m: string) => (tooSlow.get(m) ?? 0) > Date.now();
+    const order = [...models.filter(m => !isSlow(m)), ...models.filter(isSlow)];
+    for (const model of o?.answer ? order : order.slice(0, CLOUD_TRIES)) {
       if (o?.signal?.aborted || Date.now() > deadline) return cutOff;
       const body = o?.answer
-        ? { ...sampling, model, messages, max_tokens: sampling.max_tokens ?? (sampling.tools ? 8192 : 2500) } // a tool call can hold a whole file
+        ? { ...sampling, model, messages, max_tokens: sampling.max_tokens ?? (sampling.tools ? 16_384 : 2500) } // a tool call can hold a whole file, and thinking counts too
         : { model, messages, temperature: 0, max_tokens: 2500 };
       try {
         const res = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
@@ -311,7 +330,7 @@ export function cloudViaGateway(models: string[], sampling: CompletionOptions, p
           // 'off': this inner call must route as usual, not re-enter the Home page's mode.
           headers: { 'content-type': 'application/json', authorization: `Bearer ${getUnifiedApiKey()}`, 'x-hub-mode': 'off' },
           body: JSON.stringify(body),
-          signal: o?.signal ? AbortSignal.any([o.signal, AbortSignal.timeout(patience)]) : AbortSignal.timeout(patience),
+          signal: o?.signal ? AbortSignal.any([o.signal, AbortSignal.timeout(patience(model))]) : AbortSignal.timeout(patience(model)),
         });
         if (!res.ok) {
           console.warn(`[hub] cloud ${model} answered ${res.status}: ${(await res.text()).slice(0, 160)}`);
@@ -333,6 +352,7 @@ export function cloudViaGateway(models: string[], sampling: CompletionOptions, p
         if (o?.answer && response.choices?.[0]?.finish_reason === 'length') { cutOff ??= { text, response }; continue; }
         return { text, response };
       } catch (err: any) {
+        if (err?.name === 'TimeoutError') tooSlow.set(model, Date.now() + SLOW_MS);
         if (!o?.signal?.aborted) console.warn(`[hub] cloud ${model} failed: ${err?.message ?? err}`);
       }
     }
@@ -398,8 +418,10 @@ export async function handleHubMode(req: Request, res: Response, auth: ResolvedA
       const candidates = reviewCandidates(db, needTools).map(c => c.id);
       const reviewer = pickReviewModel(db);
       const first = reviewer && (!needTools || candidates.includes(reviewer)) ? [reviewer] : [];
-      const models = [...new Set([...first, ...candidates])];
-      if (models.length) cloud = cloudViaGateway(models, options, req.socket.localPort ?? Number(loadConfig().port), new Set(chainRows(db).filter(isLocalRow).map(r => r.model_id)));
+      // The model the caller named answers first; the others only stand in for it.
+      const named = typeof body.model === 'string' && candidates.includes(body.model) ? [body.model] : [];
+      const models = [...new Set([...named, ...first, ...candidates])];
+      if (models.length) cloud = cloudViaGateway(models, options, req.socket.localPort ?? Number(loadConfig().port), new Set(chainRows(db).filter(isLocalRow).map(r => r.model_id)), answerRecord(db));
       else console.warn(`[hub] ${mode}: no usable cloud model (add a provider key or set hub_review_model)`);
     }
     // Local servers do not all know OpenAI's `developer` role.

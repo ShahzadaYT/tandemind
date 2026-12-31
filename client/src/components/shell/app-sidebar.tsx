@@ -3,10 +3,12 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router-dom'
 import {
-  Bot, Cpu, History, KeyRound, LogOut, Menu, MessageSquare, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, ScrollText, Search, Settings, Smartphone, Sun, Trash2,
+  Bot, Cpu, History, KeyRound, LogOut, Menu, MessageSquare, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, ScrollText, Search, Settings, Smartphone, Sun, Trash2, Users,
 } from 'lucide-react'
 import { FileIcon } from '@/components/attachments/file-icon'
 import { ChangeCredentialsModal, type AuthStatus } from '@/components/auth-gate'
+import { SideHandle } from '@/components/side-handle'
+import { useSideWidth } from '@/hooks/use-side-width'
 import { openCommandPalette } from '@/components/command-palette-state'
 import { canUsePhone, PhoneDialog } from '@/components/phone-access'
 import { SettingsDialog } from '@/components/settings-dialog'
@@ -24,6 +26,7 @@ import { EngineChip } from './engine-chip'
 const NAV = [
   { to: '/', icon: MessageSquare, label: 'Chat', on: (p: string) => p === '/' || p === '/chats' },
   { to: '/agent', icon: Bot, label: 'Agent', on: (p: string) => p === '/agent' },
+  { to: '/bots', icon: Users, label: 'Bots', on: (p: string) => p === '/bots' },
   { to: '/models/local', icon: Cpu, label: 'Models', on: (p: string) => p.startsWith('/models') },
   { to: '/connect', icon: Plug, label: 'Connect apps', on: (p: string) => p === '/connect' },
   { to: '/activity/requests', icon: ScrollText, label: 'Activity', on: (p: string) => p.startsWith('/activity') },
@@ -118,7 +121,7 @@ function Panel({ open, toggle, onGo, onSettings }: { open: boolean; toggle?: () 
             const active = n.on(pathname)
             return (
               <li key={n.to}><Link to={n.to} onClick={onGo} aria-current={active ? 'page' : undefined} aria-label={open ? undefined : n.label} title={open ? undefined : n.label} className={row(active)}>
-                <n.icon className={`size-4 shrink-0 ${active ? 'text-primary' : ''}`} aria-hidden />{open && <>{n.label}{n.to === '/agent' && <WaitingBadge all />}</>}
+                <n.icon className={`size-4 shrink-0 ${active ? 'text-primary' : ''}`} aria-hidden />{open && <>{n.label}{n.to === '/agent' && <WaitingBadge of="agent" />}{n.to === '/bots' && <WaitingBadge of="teams" />}</>}
               </Link></li>
             )
           })}
@@ -157,6 +160,7 @@ function Panel({ open, toggle, onGo, onSettings }: { open: boolean; toggle?: () 
 export function AppSidebar() {
   const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) !== '0')
   const [drawer, setDrawer] = useState(false)
+  const side = useSideWidth('sidebar.width', 260)
   const [settings, setSettings] = useState(false)
   useEffect(() => {
     const show = () => setDrawer(true)
@@ -166,10 +170,11 @@ export function AppSidebar() {
   const toggle = () => { localStorage.setItem(OPEN_KEY, open ? '0' : '1'); setOpen(!open) }
   return (
     <>
-      <aside aria-label="Sidebar" style={isDesktopApp ? ({ WebkitAppRegion: 'drag' } as CSSProperties) : undefined}
-        className={`sticky top-0 z-40 hidden h-dvh shrink-0 flex-col overflow-hidden border-e border-sidebar-border bg-sidebar md:flex ${open ? 'w-[260px]' : 'w-14'} ${isMacDesktop ? 'pt-9' : ''}`}>
+      <aside aria-label="Sidebar" style={{ ...(open ? side.style : {}), ...(isDesktopApp ? { WebkitAppRegion: 'drag' } : {}) } as CSSProperties}
+        className={`sticky top-0 z-40 hidden h-dvh shrink-0 flex-col overflow-hidden border-e border-sidebar-border bg-sidebar md:flex ${open ? '' : 'w-14'} ${isMacDesktop ? 'pt-9' : ''}`}>
         <Panel open={open} toggle={toggle} onSettings={() => setSettings(true)} />
       </aside>
+      {open && <SideHandle label="Resize the sidebar" side={side} />}
       <DialogPrimitive.Root open={drawer} onOpenChange={setDrawer}>
         <DialogPrimitive.Portal>
           <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/50 md:hidden" />

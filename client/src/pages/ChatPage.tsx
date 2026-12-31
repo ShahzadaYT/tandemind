@@ -28,7 +28,7 @@ import { estimateTokens, imageRefs, toMessageFile } from '@/lib/chat-files'
 import { readSampling, writeSampling, type SamplingSettings } from '@/lib/playground-sampling'
 import { searchReadinessHint } from '@/lib/search'
 import { appendDictation } from '@/lib/transcription'
-import { READ_SEARCH_KEY, Speaker, canSpeak } from '@/lib/tts'
+import { READ_SEARCH_KEY, Speaker, canSpeak, keepVoiceHere } from '@/lib/tts'
 import { toast } from '@/lib/toast'
 import { canTranscribe } from '@/lib/voice'
 
@@ -38,7 +38,7 @@ const SEARCH_KEY = 'playground.webSearch'
 export default function ChatPage() {
   const { t } = useI18n()
   const navigate = useNavigate()
-  const models = useChatModels()
+  const models = useChatModels('chat')
   const [systemPrompt, setPrompt] = useState(() => localStorage.getItem(PROMPT_KEY) ?? '')
   const setSystemPrompt = (v: string) => { setPrompt(v); localStorage.setItem(PROMPT_KEY, v) }
   const [sampling, setSamplingState] = useState<SamplingSettings>(readSampling)
@@ -49,7 +49,7 @@ export default function ChatPage() {
 
   const chat = useChat({ models, systemPrompt, setSystemPrompt, sampling })
   const { messages, phase } = chat
-  const staged = useStagedFiles(models.target)
+  const staged = useStagedFiles(models.target, false, models.localOnly)
   const { data: types } = useQuery<{ accept?: string }>({ queryKey: ['attachment-types'], queryFn: () => apiFetch('/api/attachments/types'), staleTime: Infinity })
   const artifact = useArtifact(messages, phase !== 'idle')
   const inspector = useInspector('playground.settingsOpen')
@@ -57,6 +57,7 @@ export default function ChatPage() {
   const [input, setInput] = useState('')
   const [setup, setSetup] = useState(false)
   const [voiceMode, setVoiceMode] = useState(false)
+  useEffect(() => { keepVoiceHere(models.localOnly); return () => keepVoiceHere(false) }, [models.localOnly])
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const reader = useRef<Speaker | null>(null)
@@ -69,7 +70,7 @@ export default function ChatPage() {
     let said = 0
     void chat.send(text, { search: search.available, onText: soFar => { speaker?.push(soFar.slice(said)); said = soFar.length } }).then(() => speaker?.finish())
   }
-  const voice = useDictation({ apiKey: chat.apiKey, onText: onSpeech, onSetup: () => setSetup(true) })
+  const voice = useDictation({ apiKey: chat.apiKey, here: models.localOnly, onText: onSpeech, onSetup: () => setSetup(true) })
   const voiceStatus = useVoiceStatus().data
 
   const send = () => {
@@ -105,8 +106,8 @@ export default function ChatPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <TopWorkspaceBar models={models} inspector={inspector.open} onInspector={inspector.toggle}>
-        <button type="button" title="Talk with the model hands-free" onClick={() => { voice.cancel(); reader.current?.stop(); if (canTranscribe(voiceStatus)) setVoiceMode(true); else setSetup(true) }}
+      <TopWorkspaceBar models={models} onRoute={chat.setRoute} routeNote="this chat only" inspector={inspector.open} onInspector={inspector.toggle}>
+        <button type="button" title="Talk with the model hands-free" onClick={() => { voice.cancel(); reader.current?.stop(); if (canTranscribe(voiceStatus, models.localOnly)) setVoiceMode(true); else setSetup(true) }}
           className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11">
           <AudioLines className="size-4.5" aria-hidden /><span className="max-sm:sr-only">Voice mode</span>
         </button>
@@ -142,7 +143,7 @@ export default function ChatPage() {
       </div>
       <DropOverlay onFiles={staged.add} />
       {setup && <SpeechSetupDialog onClose={() => setSetup(false)} />}
-      {voiceMode && <VoiceModeOverlay apiKey={chat.apiKey} searching={phase === 'searching'} engine={models.engine} stop={chat.stop} onClose={() => setVoiceMode(false)}
+      {voiceMode && <VoiceModeOverlay apiKey={chat.apiKey} here={models.localOnly} searching={phase === 'searching'} engine={models.engine} stop={chat.stop} onClose={() => setVoiceMode(false)}
         send={(text, onText) => chat.send(text, { search: webOn && search.available, spoken: true, onText })} />}
     </div>
   )

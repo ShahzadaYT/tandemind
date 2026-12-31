@@ -16,7 +16,7 @@ import { recordQuotaObservation, recordQuotaObservationsFromResponse, type Quota
 import type { QuotaMetric } from '@freellmapi/shared/types.js';
 import { providerTimeoutMs } from '../lib/provider-timeout.js';
 import { isAbortLikeError } from '../lib/error-classify.js';
-import { contentToString } from '../lib/content.js';
+import { contentToString, oneSystemFirst } from '../lib/content.js';
 import { bearerAuthHeader, isAnonymousCredential } from '../lib/credential.js';
 import { createHash } from 'node:crypto';
 
@@ -242,6 +242,8 @@ export class OpenAICompatProvider extends BaseProvider {
    * non-streaming responses until generation completes, and reasoning models can
    * take >15s before first byte. Default 60000. */
   private readonly timeoutMs: number;
+  /** A tool call can hold a whole file and often comes in one piece: a minute cut those off. */
+  private readonly toolsTimeoutMs: number;
   /** NVIDIA NIM models reject any request that permits parallel tool calls with
    * `400 This model only supports single tool-calls at once!`. When set, pin
    * parallel_tool_calls to false whenever tools are in play. See issue #255. */
@@ -275,6 +277,7 @@ export class OpenAICompatProvider extends BaseProvider {
     this.publicModelList = opts.publicModelList === true;
     // PROVIDER_TIMEOUT_<PLATFORM> wins over the registration default (#547).
     this.timeoutMs = providerTimeoutMs(opts.platform, opts.timeoutMs ?? 60_000);
+    this.toolsTimeoutMs = providerTimeoutMs(opts.platform, Math.max(opts.timeoutMs ?? 60_000, 180_000));
     this.keyless = opts.keyless ?? false;
     this.forceSingleToolCall = opts.forceSingleToolCall ?? false;
     this.forwardsPartial = opts.platform === 'custom' && isMoonshotEndpoint(opts.baseUrl);
@@ -477,11 +480,7 @@ export class OpenAICompatProvider extends BaseProvider {
     // system message, so coalesce every system instruction before dispatch
     // instead of letting an otherwise valid request fail upstream.
     if (this.platform === 'radeon' && modelId === 'Qwen3.8-Flash-Next') {
-      const systems = sanitized.filter(m => m.role === 'system');
-      if (systems.length === 1 && sanitized[0]?.role === 'system') return sanitized;
-      const systemText = systems.map(m => contentToString(m.content)).filter(Boolean).join('\n\n');
-      const rest = sanitized.filter(m => m.role !== 'system');
-      return systemText ? [{ role: 'system', content: systemText }, ...rest] : rest;
+      return oneSystemFirst(sanitized);
     }
 
     return sanitized;
@@ -503,6 +502,10 @@ export class OpenAICompatProvider extends BaseProvider {
       return { max_completion_tokens: maxTokens };
     }
     return { max_tokens: maxTokens };
+  }
+
+  private timeoutFor(options?: CompletionOptions): number {
+    return options?.timeoutMs ?? (options?.tools?.length ? this.toolsTimeoutMs : this.timeoutMs);
   }
 
   async chatCompletion(
@@ -550,7 +553,7 @@ export class OpenAICompatProvider extends BaseProvider {
       }),
       // 'request' bounds: the deadline covers the body read too, so a 200
       // whose body hangs aborts instead of stalling res.json() forever.
-    }, options?.timeoutMs ?? this.timeoutMs, { signal: options?.signal, timeoutBounds: 'request' });
+    }, this.timeoutFor(options), { signal: options?.signal, timeoutBounds: 'request' });
 
     recordQuotaObservationsFromResponse(res, {
       platform: this.platform,
@@ -720,7 +723,7 @@ export class OpenAICompatProvider extends BaseProvider {
       }),
       // Default 'headers' bounds: the deadline dies at response headers, and
       // the client signal + stall watchdog own the stream from there.
-    }, options?.timeoutMs ?? this.timeoutMs, { signal: options?.signal });
+    }, this.timeoutFor(options), { signal: options?.signal });
 
     recordQuotaObservationsFromResponse(res, {
       platform: this.platform,
@@ -766,7 +769,7 @@ export class OpenAICompatProvider extends BaseProvider {
     // also budgets the first stream read — NIM-style providers send SSE
     // headers instantly, then prefill long prompts for minutes.
     yield* this.guardInBandCreditsError(
-      this.readSseStream(res, { firstByteTimeoutMs: options?.timeoutMs ?? this.timeoutMs }),
+      this.readSseStream(res, { firstByteTimeoutMs: this.timeoutFor(options) }),
     );
   }
 

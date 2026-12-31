@@ -2,7 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, desktopCapturer, Notification, dialog, ipcMain, clipboard, nativeTheme, net, screen, shell, type Tray } from 'electron';
-import { startServer, onApprovalNeeded, ensureSessionToken, endDesktopSessions, getUnifiedApiKey, isAutoUpdateCheckEnabled, backupBeforeUpdate, outboundProxyUrl, setCatalogFallbackFetch } from './server.mjs';
+import { startServer, onApprovalNeeded, isTeamRun, onTeamNews, ensureSessionToken, endDesktopSessions, getUnifiedApiKey, isAutoUpdateCheckEnabled, backupBeforeUpdate, outboundProxyUrl, setCatalogFallbackFetch } from './server.mjs';
 import type { Server } from 'node:http';
 import { loadConfig, saveConfig, type DesktopConfig } from './config.js';
 import { closeDoor, ensureFirewall, openDoor, readFirewall, setHomeEnv, withHomeDefaults, withNewCode } from './home-network.js';
@@ -390,21 +390,20 @@ if (!app.requestSingleInstanceLock()) {
       await applyHome(loadConfig()).catch(err => console.error('[desktop] could not open the home network door:', err));
       sessionToken = ensureSessionToken();
       // Held until dismissed: a Notification that is garbage-collected loses its click handler.
-      const approvalNotes = new Set<Notification>();
-      onApprovalNeeded((run) => {
+      const notes = new Set<Notification>();
+      const notify = (title: string, body: string, page: string) => {
         if (!Notification.isSupported()) return;
-        const note = new Notification({
-          title: 'Tandemind needs your OK',
-          body: `A scheduled task is waiting for your approval: ${run.task.slice(0, 140)}`,
-        });
-        approvalNotes.add(note);
+        const note = new Notification({ title, body });
+        notes.add(note);
         note.on('click', () => {
-          approvalNotes.delete(note);
-          openDashboard(port, sessionToken, '/agent?tab=scheduled');
+          notes.delete(note);
+          openDashboard(port, sessionToken, page);
         });
-        note.on('close', () => { approvalNotes.delete(note); });
+        note.on('close', () => { notes.delete(note); });
         note.show();
-      });
+      };
+      onApprovalNeeded(run => notify('Tandemind needs your OK', `A scheduled task is waiting for your approval: ${run.task.slice(0, 140)}`, isTeamRun(run.id) ? '/bots' : '/agent?tab=scheduled'));
+      onTeamNews(news => notify(news.title, news.body, '/bots'));
       // The server is already up, so a tray that fails to build must not take
       // the app down with it: fall back to the dashboard window (#1353).
       let tray: Tray | null = null;

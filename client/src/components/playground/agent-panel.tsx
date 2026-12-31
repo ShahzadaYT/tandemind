@@ -346,13 +346,13 @@ export function AgentPanel({ model, mode, onSaved, attach, onBack, backLabel = '
   }, [run, model, onSaved, attach, history])
 
   // Files and speech for the next message: the first one and every reply use the same box.
-  const staged = useStagedFiles('local', true)
+  const staged = useStagedFiles('local', true, mode === 'private')
   const [setup, setSetup] = useState(false)
   const { data: types } = useQuery<{ accept?: string }>({ queryKey: ['attachment-types'], queryFn: () => apiFetch('/api/attachments/types'), staleTime: Infinity })
   const { data: key } = useQuery<{ apiKey: string }>({ queryKey: ['unified-key'], queryFn: () => apiFetch('/api/settings/api-key') })
   const write = run ? setReply : setTask
   const focusBox = () => { window.setTimeout(() => inputRef.current?.focus()) }
-  const voice = useDictation({ apiKey: key?.apiKey, onSetup: () => setSetup(true), onText: text => { write(prev => appendDictation(prev, text)); focusBox() } })
+  const voice = useDictation({ apiKey: key?.apiKey, here: mode === 'private', onSetup: () => setSetup(true), onText: text => { write(prev => appendDictation(prev, text)); focusBox() } })
   const canWrite = !attach && (!run || !isActive(run.status))
   useChatCommands(c => { if (c.do === 'dictate' && canWrite) void voice.toggle('dictate') })
   const words = run ? reply : task
@@ -531,6 +531,7 @@ export function AgentPanel({ model, mode, onSaved, attach, onBack, backLabel = '
         {run.sessionApproved && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs"><Check className="size-3" aria-hidden />Session approved</span>}
         <span className="flex-1" />
         <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums" title="Steps used">{run.modelCalls}/{run.maxSteps}</span>
+        {active && onBack && <Button size="sm" variant="outline" onClick={onBack}>{backLabel}</Button>}
         {active
           ? <Button size="sm" variant="destructive" onClick={() => void stopAgentRun(run.id).finally(() => qc.invalidateQueries({ queryKey: ['agent-run', run.id] }))}><Square className="size-3.5" />Stop</Button>
           : <Button size="sm" variant="outline" onClick={() => { if (onBack) return onBack(); setRunId(null); setTask(''); setTurns([]); setReply(''); staged.clear(); voice.cancel(); setError(''); history.current = { messages: [], id: null }; onThread?.(null) }}>{onBack ? backLabel : 'New task'}</Button>}

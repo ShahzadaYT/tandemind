@@ -54,8 +54,32 @@ export const startSchema = z.object({
 export type StartInput = z.infer<typeof startSchema>;
 
 /** Start a run on this server's own endpoint. Shared by /api/agent and /api/recipes. */
-export function launchRun(port: number, input: StartInput, opts: { scheduled?: boolean; save?: boolean } = {}) {
+/** Most of a cloud model's window stays unused: free ones count every token, and the next in line may hold less. */
+const CLOUD_CONTEXT = 48_000;
+function cloudContext(model: string | undefined): number | null {
+  const row = model ? getDb().prepare('SELECT MAX(context_window) AS n FROM models WHERE model_id = ?').get(model) as { n: number | null } : null;
+  return row?.n ? Math.min(row.n, CLOUD_CONTEXT) : null;
+}
+
+export const isLocalModel = (name: string) => pickLocalTarget(getDb(), name)?.modelId === name || scanModelsCached().some(m => m.id === name.replace(/^local\//, ''));
+
+/** Picked instead of a model name: whichever cloud model answers. */
+export const ANY_CLOUD = 'cloud';
+
+/** The answer mode for a saved task whose model was picked by name: the pick decides, only Private is stronger. */
+export function modeForPick(mode: string | undefined, model: string | undefined): string | undefined {
+  if (!model || model === 'auto') return mode;
+  if (model !== ANY_CLOUD && isLocalModel(model)) return 'private';
+  if (mode === 'private') throw new AgentError('This recipe is set to Private, so it cannot use a cloud model. Pick a model on this PC, or change the recipe.');
+  return 'cloud';
+}
+
+export function launchRun(port: number, input: StartInput, opts: { scheduled?: boolean; save?: boolean; readPc?: boolean; metStrangers?: boolean } = {}) {
   const base = `http://127.0.0.1:${port}`;
+  // Said before the job starts: it could only fail at its first step.
+  if (routePref() === 'local-only' && (input.mode === 'cloud' || (input.model && input.model !== 'auto' && !isLocalModel(input.model)))) {
+    throw new AgentError('Local only is on, so cloud models are off. Change it under Models > Overview, or give this job to a model on this PC.');
+  }
   const list = loadExtensions().filter(e => e.enabled && (!input.extensions || input.extensions.includes(e.id)));
   // Only touch the extension code when at least one is in play.
   // `tools`: only the extensions these tools belong to (asking after a render must not start all the others).
@@ -67,10 +91,13 @@ export function launchRun(port: number, input: StartInput, opts: { scheduled?: b
     routing: {
       privateOnly: () => routePref() === 'local-only',
       canSee: model => { const id = pickLocalTarget(getDb(), model)?.modelId; const e = engineState(); return !!(scanModelsCached().find(m => m.id === id)?.mmproj || (e.status === 'ready' && e.model?.id === id && e.model?.hasVision)); },
-      contextTokens: () => { const e = engineState(); return e.status === 'ready' ? e.context ?? null : null; },
+      contextTokens: cloudModel => {
+        if (cloudModel) return cloudContext(cloudModel === 'auto' ? reviewCandidates(getDb())[0]?.id : cloudModel);
+        const e = engineState(); return e.status === 'ready' ? e.context ?? null : null;
+      },
       checkMode: () => { const m = defaultHubMode(); return m === 'draft-review' || m === 'cloud-review' ? m : null; },
     },
-    isLocalModel: name => pickLocalTarget(getDb(), name)?.modelId === name || scanModelsCached().some(m => m.id === name.replace(/^local\//, '')),
+    isLocalModel,
   });
   // Lent for a minute: MythicFrame extends that while it renders and gives the card back when it is done.
   if (open && (lookOverride || !chatOverride)) {

@@ -22,7 +22,7 @@ type Tab = (typeof TABS)[number][0]
 
 export default function AgentPage() {
   const qc = useQueryClient()
-  const models = useChatModels()
+  const models = useChatModels('agent')
   const inspector = useInspector('playground.agentSettingsOpen')
   const [settings, setSettingsState] = useState<AgentRunSettings>(readAgentSettings)
   const setSettings = (v: AgentRunSettings) => { setSettingsState(v); writeAgentSettings(v) }
@@ -44,19 +44,19 @@ export default function AgentPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <TopWorkspaceBar models={models} inspector={inspector.open} onInspector={inspector.toggle} />
+      <TopWorkspaceBar models={models} routeNote="for the jobs you start here" inspector={inspector.open} onInspector={inspector.toggle} />
       <div role="tablist" aria-label="Agent sections" onKeyDown={onKeys} className="flex shrink-0 gap-1 overflow-x-auto [scrollbar-width:none] border-b px-3 sm:px-4">
         {TABS.map(([id, label]) => (
           <button key={id} type="button" role="tab" id={`agent-tab-${id}`} aria-selected={tab === id} aria-controls="agent-tabpanel" tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}
             className="-mb-px inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 border-transparent px-2.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-selected:border-primary aria-selected:font-medium aria-selected:text-foreground">
-            {label}{id === 'scheduled' && <WaitingBadge />}
+            {label}{id === 'scheduled' && <WaitingBadge of="scheduled" />}
           </button>
         ))}
       </div>
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <div id="agent-tabpanel" role="tabpanel" aria-labelledby={`agent-tab-${tab}`} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {tab === 'chat' ? (
-            <AgentWorkspace model={models.selected} mode={models.selected === 'auto' ? models.hubMode : 'off'} onSaved={saved} runSettings={settings} onRunSettingsChange={setSettings} />
+            <AgentWorkspace model={models.selected} mode={models.selected === 'auto' ? models.agentMode : 'off'} onSaved={saved} runSettings={settings} onRunSettingsChange={setSettings} />
           ) : tab === 'recipes' ? <RecipesTab onSaved={saved} /> : (
             <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
               <div className="mx-auto w-full max-w-3xl">

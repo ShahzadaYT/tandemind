@@ -105,6 +105,8 @@ const messagesSchema = z.array(messageSchema);
 // enumerated: the catalog changes under us, and a conversation pinned to a
 // model that has since gone away should still load.
 const modelSchema = z.string().max(200).nullable();
+// The route this chat was set to in the picker; null = as the whole app is set.
+const hubModeSchema = z.string().max(40).nullable();
 const systemPromptSchema = z.string().max(32_000).nullable();
 
 const createSchema = z.object({
@@ -112,6 +114,7 @@ const createSchema = z.object({
   messages: messagesSchema.optional(),
   model: modelSchema.optional(),
   systemPrompt: systemPromptSchema.optional(),
+  hubMode: hubModeSchema.optional(),
 }).strict();
 
 // PUT is a full upsert of the mutable state: every field the page owns, written
@@ -122,6 +125,7 @@ const updateSchema = z.object({
   messages: messagesSchema.optional(),
   model: modelSchema.optional(),
   systemPrompt: systemPromptSchema.optional(),
+  hubMode: hubModeSchema.optional(),
 }).strict();
 
 interface ConversationRow {
@@ -130,6 +134,7 @@ interface ConversationRow {
   messages_json: string;
   model: string | null;
   system_prompt: string | null;
+  hub_mode: string | null;
   created_at_ms: number;
   updated_at_ms: number;
 }
@@ -154,6 +159,7 @@ function toJson(row: ConversationRow) {
     messages: parseMessages(row.messages_json),
     model: row.model,
     systemPrompt: row.system_prompt,
+    hubMode: row.hub_mode,
     createdAt: row.created_at_ms,
     updatedAt: row.updated_at_ms,
   };
@@ -338,13 +344,14 @@ conversationsRouter.post('/', (req: Request, res: Response) => {
     const now = Date.now();
     const info = db.prepare(`
       INSERT INTO playground_conversations
-        (title, messages_json, model, system_prompt, created_at_ms, updated_at_ms)
-      VALUES (?, ?, ?, ?, ?, ?)
+        (title, messages_json, model, system_prompt, hub_mode, created_at_ms, updated_at_ms)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(
       parsed.data.title ?? '',
       messagesJson,
       parsed.data.model ?? null,
       parsed.data.systemPrompt ?? null,
+      parsed.data.hubMode ?? null,
       now,
       now,
     );
@@ -366,7 +373,7 @@ conversationsRouter.put('/:id', (req: Request, res: Response) => {
   const row = getConversation(id);
   if (!row) return notFound(res);
 
-  const { title, messages, model, systemPrompt } = parsed.data;
+  const { title, messages, model, systemPrompt, hubMode } = parsed.data;
   const db = getDb();
   const written = runOrAbort(db.transaction((): true => {
     const messagesJson = messages === undefined
@@ -379,14 +386,16 @@ conversationsRouter.put('/:id', (req: Request, res: Response) => {
     // updated (the transcript of one exchange under the title of another).
     db.prepare(`
       UPDATE playground_conversations
-         SET title = ?, messages_json = ?, model = ?, system_prompt = ?, updated_at_ms = ?
+         SET title = ?, messages_json = ?, model = ?, system_prompt = ?, hub_mode = ?, updated_at_ms = ?
        WHERE id = ?
     `).run(
       title ?? row.title,
       messagesJson,
       model === undefined ? row.model : model,
       systemPrompt === undefined ? row.system_prompt : systemPrompt,
-      Date.now(),
+      hubMode === undefined ? row.hub_mode : hubMode,
+      // Only choosing another route is not a new message: the chat keeps its place in the list.
+      messages === undefined && title === undefined ? row.updated_at_ms : Date.now(),
       id,
     );
     return true;

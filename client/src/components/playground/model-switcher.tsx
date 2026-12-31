@@ -39,6 +39,7 @@ export function ModelSwitcher({
   onPick,
   hubMode = '',
   onHubModeChange,
+  routeNote,
   routingStrategy,
   onRoutingStrategyChange,
 }: {
@@ -47,6 +48,8 @@ export function ModelSwitcher({
   onPick: (value: string) => void
   hubMode?: string
   onHubModeChange?: (mode: string) => void
+  /** What the route is for, such as this chat only. */
+  routeNote?: string
   routingStrategy?: string
   onRoutingStrategyChange?: (strategy: 'smartest' | 'fastest' | 'reliable') => void
 }) {
@@ -88,7 +91,7 @@ export function ModelSwitcher({
       <DropdownMenuContent align="end" className="max-h-96 w-76 overflow-y-auto">
         {onHubModeChange ? (
           <DropdownMenuGroup>
-            <div role="presentation" className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground"><Wand2 className="size-3.5" aria-hidden />Auto</div>
+            <div role="presentation" className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground"><Wand2 className="size-3.5" aria-hidden />Auto{routeNote && <span className="font-normal">· {routeNote}</span>}</div>
             {AUTO_MODES.map(m => (
               <DropdownMenuItem key={m.id || 'smart'} onClick={() => { onHubModeChange(m.id); onPick('auto') }} className="gap-2">
                 <span className="min-w-0 flex-1">
